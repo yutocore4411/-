@@ -1,0 +1,3791 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>津波情報・予想到達時刻ビューア</title>
+    <meta
+      name="description"
+      content="リアルタイムWebSocket・気象庁防災情報XML対応の津波到達予測地図・一覧ビューア"
+    />
+    <meta property="og:title" content="津波情報・予想到達時刻ビューア" />
+    <meta
+      property="og:description"
+      content="リアルタイムWebSocket・気象庁防災情報XML対応の津波到達予測地図・一覧ビューア"
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&family=Noto+Sans+JP:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+    <style>
+      :root {
+        /* Sober Practical Disaster-Tool Slate Palette */
+        --bg-canvas: #0b111b;
+        --bg-ocean: #0e1622;
+        --bg-surface: #131b28;
+        --bg-surface-elevated: #182232;
+        --bg-surface-hover: #1e2a3d;
+        --border-hairline: rgba(148, 163, 184, 0.2);
+        --border-strong: rgba(148, 163, 184, 0.36);
+
+        --land-surrounding: #1c2432;
+        --land-japan: #293342;
+        --pref-border: #475569;
+
+        --text-primary: #f1f5f9;
+        --text-secondary: #94a3b8;
+        --text-muted: #64748b;
+
+        /* Tsunami Severity Signals */
+        --color-major: #c026d3;
+        --color-major-soft: rgba(192, 38, 211, 0.14);
+        --color-warning: #ef4444;
+        --color-warning-soft: rgba(239, 68, 68, 0.14);
+        --color-watch: #eab308;
+        --color-watch-soft: rgba(234, 179, 8, 0.14);
+
+        --accent-action: #4f86c6;
+        --radius-panel: 8px;
+        --radius-card: 6px;
+        --radius-control: 5px;
+        --font-sans: "BIZ UDPGothic", "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Hiragino Sans",
+          "Yu Gothic UI", "Yu Gothic", "Meiryo", system-ui, -apple-system, sans-serif;
+        --font-num: "BIZ UDGothic", "BIZ UDPGothic", "Noto Sans JP", "Yu Gothic UI",
+          "Hiragino Kaku Gothic ProN", sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background-color: var(--bg-canvas);
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+      }
+
+      .app-shell {
+        display: flex;
+        flex-direction: column;
+        width: 100vw;
+        height: 100vh;
+        background-color: var(--bg-canvas);
+        overflow: hidden;
+      }
+
+      /* ========================
+         TOP BAR (Clean 3-Zone Header)
+         ======================== */
+      .topbar {
+        flex-shrink: 0;
+        height: 56px;
+        padding: 0 20px;
+        background-color: var(--bg-surface);
+        border-bottom: 1px solid var(--border-hairline);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        position: relative;
+        z-index: 40;
+      }
+
+      .topbar-brand {
+        display: flex;
+        align-items: baseline;
+        gap: 14px;
+        min-width: 0;
+      }
+
+      .brand-title {
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        color: var(--text-primary);
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .header-meta-divider {
+        color: var(--text-muted);
+        font-size: 13px;
+        flex-shrink: 0;
+      }
+
+      .header-issue-time {
+        font-family: var(--font-num);
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--text-secondary);
+        font-variant-numeric: tabular-nums;
+        font-feature-settings: "tnum" 1;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .header-issue-time.is-active-alert {
+        color: #fca5a5;
+      }
+
+      .topbar-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-shrink: 0;
+      }
+
+      .live-clock {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 7px;
+        padding: 0 8px;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text-secondary);
+        white-space: nowrap;
+      }
+
+      .live-clock-time {
+        font-family: var(--font-num);
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--text-primary);
+        font-variant-numeric: tabular-nums;
+        font-feature-settings: "tnum" 1;
+        letter-spacing: 0.04em;
+      }
+
+      .btn-topbar {
+        height: 36px;
+        padding: 0 14px;
+        border-radius: var(--radius-control);
+        border: 1px solid var(--border-hairline);
+        background-color: var(--bg-surface-elevated);
+        color: var(--text-primary);
+        font-family: inherit;
+        font-size: 12.5px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        cursor: pointer;
+        white-space: nowrap;
+        flex-shrink: 0;
+        transition: background-color 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+          border-color 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+
+      .btn-topbar:hover {
+        background-color: var(--bg-surface-hover);
+        border-color: var(--border-strong);
+      }
+
+      .btn-topbar:focus-visible {
+        outline: 2px solid var(--accent-action);
+        outline-offset: 2px;
+      }
+
+      .btn-topbar.is-muted {
+        color: var(--text-secondary);
+        background-color: transparent;
+      }
+
+      .btn-topbar.is-active {
+        border-color: rgba(79, 134, 198, 0.65);
+        background-color: rgba(79, 134, 198, 0.16);
+        color: #e2e8f0;
+      }
+
+      .btn-icon-only {
+        width: 36px;
+        padding: 0;
+        justify-content: center;
+      }
+
+      /* ========================
+         MAIN WORKSPACE (Pattern A: Map Main + Side Panel)
+         ======================== */
+      .workspace {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        position: relative;
+        overflow: hidden;
+      }
+
+      /* Left Main Map Viewport */
+      .map-stage {
+        flex: 1;
+        min-width: 0;
+        min-height: 0;
+        position: relative;
+        background-color: var(--bg-ocean);
+        overflow: hidden;
+      }
+
+      #map-svg {
+        width: 100%;
+        height: 100%;
+        display: block;
+        cursor: grab;
+      }
+
+      #map-svg:active {
+        cursor: grabbing;
+      }
+
+      .map-loading-note {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        background: rgba(19, 29, 46, 0.92);
+        border: 1px solid var(--border-strong);
+        padding: 12px 20px;
+        border-radius: var(--radius-card);
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--text-primary);
+        z-index: 15;
+      }
+
+      .map-loading-note.hidden {
+        display: none;
+      }
+
+      /* Quiet centered standby card on map when no active tsunami */
+      .map-standby-card {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        z-index: 12;
+        pointer-events: none;
+        background: rgba(17, 25, 38, 0.92);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-card);
+        padding: 18px 26px;
+        text-align: center;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+        max-width: min(90%, 540px);
+      }
+
+      .map-standby-card.hidden {
+        display: none;
+      }
+
+      .map-standby-title {
+        font-size: clamp(15px, 1.3vw, 19px);
+        font-weight: 700;
+        color: var(--text-primary);
+        letter-spacing: 0.02em;
+      }
+
+      .map-standby-sub {
+        margin-top: 6px;
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--text-secondary);
+      }
+
+      /* Map Tooltip */
+      .map-tooltip {
+        position: fixed;
+        z-index: 60;
+        pointer-events: none;
+        background: rgba(11, 17, 27, 0.95);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-control);
+        padding: 7px 11px;
+        font-size: 12.5px;
+        font-weight: 700;
+        color: var(--text-primary);
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+        display: none;
+        white-space: nowrap;
+      }
+
+      .map-tooltip .tt-grade {
+        display: inline-block;
+        padding: 1px 6px;
+        border-radius: 3px;
+        font-size: 11px;
+        margin-right: 7px;
+        font-weight: 700;
+      }
+
+      /* Map bottom-left zoom controls */
+      .map-controls {
+        position: absolute;
+        left: 16px;
+        bottom: 16px;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .map-ctrl-btn {
+        height: 32px;
+        padding: 0 10px;
+        border-radius: var(--radius-control);
+        border: 1px solid var(--border-hairline);
+        background: rgba(19, 27, 40, 0.92);
+        color: var(--text-primary);
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+      }
+
+      .map-ctrl-btn:hover {
+        background: var(--bg-surface-hover);
+        border-color: var(--border-strong);
+      }
+
+      .map-ctrl-btn:focus-visible {
+        outline: 2px solid var(--accent-action);
+        outline-offset: 2px;
+      }
+
+      /* Bottom-right Map Stack: Error-only WS Badge + Collapsed Credit Box */
+      .map-bottom-right-stack {
+        position: absolute;
+        right: 16px;
+        bottom: 16px;
+        z-index: 24;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 8px;
+        max-width: min(560px, calc(100% - 210px));
+        pointer-events: none;
+      }
+
+      .ws-status-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 6px 11px;
+        border-radius: var(--radius-control);
+        background: rgba(19, 27, 40, 0.94);
+        border: 1px solid rgba(234, 88, 12, 0.72);
+        color: #fed7aa;
+        font-family: var(--font-num);
+        font-size: 11px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        font-feature-settings: "tnum" 1;
+        white-space: nowrap;
+        pointer-events: none;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+      }
+
+      .ws-status-badge.hidden {
+        display: none;
+      }
+
+      .ws-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background-color: #f97316;
+        flex-shrink: 0;
+      }
+
+      .ws-status-badge.is-connected .ws-dot {
+        background-color: #22c55e;
+      }
+
+      .ws-status-badge.is-connecting .ws-dot {
+        background-color: #eab308;
+      }
+
+      .ws-status-badge.is-standby .ws-dot {
+        background-color: #64748b;
+      }
+
+      /* Collapsed-panel bottom-right credit & disclaimer box */
+      .map-credit-box {
+        display: none;
+        pointer-events: auto;
+        background: rgba(14, 22, 34, 0.9);
+        border: 1px solid var(--border-hairline);
+        border-radius: var(--radius-control);
+        padding: 8px 12px;
+        text-align: right;
+        font-size: 10.5px;
+        line-height: 1.5;
+        color: var(--text-secondary);
+      }
+
+      .app-shell.panel-collapsed .map-credit-box {
+        display: block;
+      }
+
+      .credit-line-primary {
+        font-weight: 700;
+        color: var(--text-primary);
+      }
+
+      .credit-line-disclaimer {
+        margin-top: 2px;
+        font-size: 10px;
+        color: var(--text-muted);
+      }
+
+      /* ========================
+         RIGHT SIDE PANEL (Forecast Cards & Controls)
+         ======================== */
+      .side-panel {
+        width: 430px;
+        flex-shrink: 0;
+        height: 100%;
+        background-color: var(--bg-surface);
+        border-left: 1px solid var(--border-hairline);
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        transition: width 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+
+      .app-shell.panel-collapsed .side-panel {
+        width: 0;
+        border-left-width: 0;
+        pointer-events: none;
+      }
+
+      /* 1. Alert Status Summary Header */
+      .panel-summary {
+        flex-shrink: 0;
+        padding: 16px 18px 14px;
+        border-bottom: 1px solid var(--border-hairline);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .summary-top-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .summary-heading {
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--text-primary);
+        letter-spacing: 0.03em;
+      }
+
+      .summary-count {
+        font-family: var(--font-num);
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--text-secondary);
+        font-variant-numeric: tabular-nums;
+        font-feature-settings: "tnum" 1;
+      }
+
+      .summary-banner {
+        padding: 10px 12px;
+        border-radius: var(--radius-card);
+        border: 1px solid var(--border-hairline);
+        background-color: var(--bg-surface-elevated);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+
+      .summary-banner.level-major {
+        background-color: var(--color-major-soft);
+        border-color: rgba(192, 38, 211, 0.45);
+      }
+
+      .summary-banner.level-warning {
+        background-color: var(--color-warning-soft);
+        border-color: rgba(239, 68, 68, 0.45);
+      }
+
+      .summary-banner.level-watch {
+        background-color: var(--color-watch-soft);
+        border-color: rgba(234, 179, 8, 0.45);
+      }
+
+      .summary-banner-text {
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--text-primary);
+        line-height: 1.4;
+      }
+
+      .summary-banner-sub {
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--text-secondary);
+        margin-top: 2px;
+      }
+
+      /* 2. Interactive Legend / Filter Bar */
+      .filter-bar {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+        padding: 12px 18px;
+        border-bottom: 1px solid var(--border-hairline);
+        flex-shrink: 0;
+      }
+
+      .filter-tab {
+        padding: 7px 6px;
+        border-radius: var(--radius-control);
+        border: 1px solid var(--border-hairline);
+        background-color: transparent;
+        color: var(--text-secondary);
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 500;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+        white-space: nowrap;
+        transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      }
+
+      .filter-tab:hover {
+        background-color: var(--bg-surface-elevated);
+        color: var(--text-primary);
+      }
+
+      .filter-tab.active {
+        background-color: var(--bg-surface-elevated);
+        border-color: var(--border-strong);
+        color: var(--text-primary);
+        font-weight: 700;
+      }
+
+      .filter-tab-top {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .swatch-rect {
+        width: 9px;
+        height: 9px;
+        border-radius: 2px;
+        flex-shrink: 0;
+      }
+
+      .filter-tab-count {
+        font-family: var(--font-num);
+        font-size: 12px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        font-feature-settings: "tnum" 1;
+      }
+
+      /* 3. Card List Area (5 Cards per Page) */
+      .panel-cards-wrap {
+        flex: 1;
+        min-height: 0;
+        padding: 12px 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        overflow-y: auto;
+        position: relative;
+      }
+
+      .tsunami-card-list {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .tsunami-card {
+        background-color: var(--bg-surface-elevated);
+        border: 1px solid var(--border-hairline);
+        border-radius: var(--radius-card);
+        padding: 11px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        cursor: pointer;
+        transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+      }
+
+      .tsunami-card:hover {
+        background-color: var(--bg-surface-hover);
+        border-color: var(--border-strong);
+      }
+
+      .tsunami-card.is-selected {
+        border-color: var(--accent-action);
+        background-color: rgba(79, 134, 198, 0.12);
+      }
+
+      .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-width: 0;
+      }
+
+      .card-area-wrap {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        display: flex;
+        align-items: center;
+      }
+
+      .card-area-text {
+        display: inline-block;
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: 0.01em;
+        color: var(--text-primary);
+        white-space: nowrap;
+        transform-origin: left center;
+        line-height: 1.3;
+      }
+
+      .card-grade-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+
+      .card-grade-tag.grade-major {
+        color: #e879f9;
+      }
+
+      .card-grade-tag.grade-warning {
+        color: #f87171;
+      }
+
+      .card-grade-tag.grade-watch {
+        color: #facc15;
+      }
+
+      .card-metrics {
+        display: grid;
+        grid-template-columns: 1.25fr 0.75fr;
+        gap: 10px;
+        padding-top: 7px;
+        border-top: 1px solid rgba(148, 163, 184, 0.12);
+      }
+
+      .metric-block {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+
+      .metric-label {
+        font-size: 10.5px;
+        font-weight: 500;
+        color: var(--text-secondary);
+        letter-spacing: 0.02em;
+      }
+
+      .metric-value {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-family: var(--font-num);
+        font-size: 15px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        font-feature-settings: "tnum" 1;
+        letter-spacing: 0.01em;
+        color: var(--text-primary);
+        white-space: nowrap;
+      }
+
+      .metric-value.is-time {
+        color: #facc15;
+        font-family: var(--font-num);
+      }
+
+      .badge-arriving {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background-color: #dc2626;
+        color: #ffffff;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        padding: 2px 5px;
+        border-radius: 3px;
+        line-height: 1.1;
+        flex-shrink: 0;
+      }
+
+      /* Empty / Standby State inside Panel */
+      .panel-empty-state {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        padding: 24px 12px;
+        gap: 12px;
+      }
+
+      .panel-empty-state.hidden {
+        display: none;
+      }
+
+      .panel-empty-title {
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--text-primary);
+      }
+
+      .panel-empty-sub {
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--text-secondary);
+        line-height: 1.5;
+      }
+
+      .btn-inline-action {
+        background: var(--bg-surface-elevated);
+        color: var(--text-primary);
+        border: 1px solid var(--border-strong);
+        padding: 8px 16px;
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        border-radius: var(--radius-control);
+        cursor: pointer;
+        transition: background-color 0.15s ease;
+      }
+
+      .btn-inline-action:hover {
+        background: var(--bg-surface-hover);
+      }
+
+      /* 4. Pagination Controls */
+      .panel-pagination {
+        flex-shrink: 0;
+        padding: 10px 18px;
+        border-top: 1px solid var(--border-hairline);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .panel-pagination.hidden {
+        display: none;
+      }
+
+      .page-nav-group {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .btn-page {
+        height: 30px;
+        padding: 0 10px;
+        border-radius: var(--radius-control);
+        border: 1px solid var(--border-hairline);
+        background-color: var(--bg-surface-elevated);
+        color: var(--text-primary);
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background-color 0.15s ease;
+      }
+
+      .btn-page:hover:not(:disabled) {
+        background-color: var(--bg-surface-hover);
+      }
+
+      .btn-page:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+
+      .btn-page.active-auto {
+        border-color: rgba(234, 179, 8, 0.7);
+        background-color: rgba(234, 179, 8, 0.16);
+        color: #fde047;
+      }
+
+      .page-indicator {
+        font-family: var(--font-num);
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--text-secondary);
+        font-variant-numeric: tabular-nums;
+        font-feature-settings: "tnum" 1;
+        padding: 0 6px;
+      }
+
+      /* 5. Bottom-Right Credit & Disclaimer Footer */
+      .panel-footer-disclaimer {
+        flex-shrink: 0;
+        padding: 10px 18px 12px;
+        border-top: 1px solid var(--border-hairline);
+        background-color: rgba(11, 17, 27, 0.65);
+        font-size: 10.5px;
+        line-height: 1.5;
+        color: var(--text-secondary);
+        text-align: right;
+      }
+
+      /* ========================
+         SETTINGS DRAWER (Preserved Full Controls)
+         ======================== */
+      .settings-panel {
+        position: fixed;
+        top: 64px;
+        right: 16px;
+        width: 344px;
+        max-height: calc(100vh - 80px);
+        overflow-y: auto;
+        background: rgba(19, 27, 40, 0.98);
+        border: 1px solid var(--border-strong);
+        border-radius: var(--radius-panel);
+        padding: 16px;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+        display: none;
+        flex-direction: column;
+        gap: 12px;
+        z-index: 70;
+      }
+
+      .settings-panel.open {
+        display: flex;
+      }
+
+      .settings-title {
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--text-primary);
+        border-bottom: 1px solid var(--border-hairline);
+        padding-bottom: 8px;
+      }
+
+      .mode-option {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        padding: 9px 11px;
+        border-radius: var(--radius-control);
+        border: 1px solid var(--border-hairline);
+        background: rgba(255, 255, 255, 0.03);
+        color: var(--text-primary);
+        cursor: pointer;
+        text-align: left;
+        font-family: inherit;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+      }
+
+      .mode-option:hover {
+        background: rgba(255, 255, 255, 0.07);
+      }
+
+      .mode-option.active {
+        background: rgba(79, 134, 198, 0.16);
+        border-color: rgba(79, 134, 198, 0.65);
+      }
+
+      .mode-option-label {
+        font-size: 13px;
+        font-weight: 700;
+      }
+
+      .mode-option-desc {
+        font-size: 11px;
+        font-weight: 400;
+        color: var(--text-secondary);
+      }
+
+      .settings-xml-section,
+      .settings-audio-section,
+      .settings-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        border-top: 1px solid var(--border-hairline);
+        padding-top: 10px;
+      }
+
+      .settings-subtitle {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--text-primary);
+      }
+
+      .xml-drop-zone {
+        border: 1.5px dashed var(--border-strong);
+        border-radius: var(--radius-control);
+        background: rgba(255, 255, 255, 0.02);
+        padding: 10px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        text-align: center;
+      }
+
+      .xml-drop-zone.dragover {
+        border-color: var(--accent-action);
+        background: rgba(56, 189, 248, 0.1);
+      }
+
+      .xml-drop-hint {
+        font-size: 11px;
+        color: var(--text-secondary);
+        line-height: 1.4;
+      }
+
+      .xml-nav-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .xml-nav-row.hidden {
+        display: none;
+      }
+
+      .xml-nav-indicator {
+        font-family: var(--font-num);
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--accent-action);
+        font-variant-numeric: tabular-nums;
+        font-feature-settings: "tnum" 1;
+      }
+
+      .xml-file-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        max-height: 135px;
+        overflow-y: auto;
+      }
+
+      .xml-file-list.hidden {
+        display: none;
+      }
+
+      .xml-file-item {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 6px 8px;
+        border-radius: var(--radius-control);
+        border: 1px solid var(--border-hairline);
+        background: rgba(255, 255, 255, 0.03);
+        color: var(--text-secondary);
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .xml-file-item:hover {
+        background: rgba(255, 255, 255, 0.07);
+        color: var(--text-primary);
+      }
+
+      .xml-file-item.active {
+        border-color: rgba(79, 134, 198, 0.65);
+        background: rgba(79, 134, 198, 0.14);
+        color: var(--text-primary);
+      }
+
+      .xml-file-name {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .xml-file-meta {
+        font-size: 10px;
+        color: var(--text-muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .audio-control-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--text-secondary);
+      }
+
+      .audio-volume-slider {
+        flex: 1;
+        accent-color: var(--accent-action);
+        cursor: pointer;
+      }
+
+      .audio-volume-val {
+        min-width: 36px;
+        text-align: right;
+        font-family: var(--font-num);
+        font-variant-numeric: tabular-nums;
+        font-feature-settings: "tnum" 1;
+        color: var(--text-primary);
+      }
+
+      .btn-tts-toggle {
+        padding: 4px 10px;
+        border-radius: 4px;
+        border: 1px solid var(--border-hairline);
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--text-secondary);
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .btn-tts-toggle.active {
+        background: rgba(79, 134, 198, 0.18);
+        border-color: rgba(79, 134, 198, 0.65);
+        color: #e2e8f0;
+      }
+
+      .audio-error-msg {
+        font-size: 11px;
+        font-weight: 700;
+        color: #fca5a5;
+        background: rgba(239, 68, 68, 0.16);
+        border: 1px solid rgba(239, 68, 68, 0.4);
+        border-radius: var(--radius-control);
+        padding: 6px 8px;
+        line-height: 1.4;
+      }
+
+      .audio-error-msg.hidden {
+        display: none;
+      }
+
+      .audio-slot-card {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        padding: 8px 10px;
+        border-radius: var(--radius-control);
+        border: 1px solid var(--border-hairline);
+        background: rgba(255, 255, 255, 0.03);
+      }
+
+      .audio-slot-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .audio-slot-title {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--text-primary);
+      }
+
+      .audio-slot-badge {
+        width: 9px;
+        height: 9px;
+        border-radius: 2px;
+        flex-shrink: 0;
+      }
+
+      .audio-slot-filename {
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .audio-slot-filename.has-file {
+        color: var(--accent-action);
+      }
+
+      .audio-slot-btns {
+        display: flex;
+        gap: 5px;
+      }
+
+      .btn-audio-mini {
+        flex: 1;
+        background: var(--bg-surface-elevated);
+        border: 1px solid var(--border-hairline);
+        color: var(--text-primary);
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        padding: 4px 6px;
+        border-radius: 4px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .btn-audio-mini:hover:not(:disabled) {
+        background: var(--bg-surface-hover);
+      }
+
+      .btn-audio-mini:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+
+      .settings-meta {
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--text-secondary);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .btn-settings-sub {
+        background: var(--bg-surface-elevated);
+        border: 1px solid var(--border-hairline);
+        color: var(--text-primary);
+        font-family: inherit;
+        font-size: 12px;
+        font-weight: 700;
+        padding: 7px 10px;
+        border-radius: var(--radius-control);
+        cursor: pointer;
+        text-align: center;
+      }
+
+      .btn-settings-sub:hover:not(:disabled) {
+        background: var(--bg-surface-hover);
+      }
+
+      .btn-settings-sub:disabled {
+        opacity: 0.4;
+        cursor: default;
+      }
+
+      /* Coastline pulse when card is selected */
+      @keyframes coastline-focus {
+        0%,
+        100% {
+          stroke-opacity: 1;
+        }
+        50% {
+          stroke-opacity: 0.35;
+        }
+      }
+
+      .tsunami-line.is-focused {
+        animation: coastline-focus 0.9s ease-in-out infinite;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .tsunami-line.is-focused {
+          animation: none;
+        }
+      }
+
+      /* Responsive Layout for Narrow Viewports */
+      @media (max-width: 1024px) {
+        .workspace {
+          flex-direction: column;
+        }
+        .map-stage {
+          flex: none;
+          height: 46vh;
+        }
+        .side-panel {
+          width: 100%;
+          flex: 1;
+          min-height: 0;
+          border-left: none;
+          border-top: 1px solid var(--border-hairline);
+        }
+        .app-shell.panel-collapsed .map-stage {
+          height: 100%;
+          flex: 1;
+        }
+        .app-shell.panel-collapsed .side-panel {
+          width: 100%;
+          height: 0;
+          flex: none;
+          border-top-width: 0;
+        }
+        .map-bottom-right-stack {
+          right: 12px;
+          bottom: 12px;
+          max-width: calc(100% - 196px);
+        }
+      }
+
+      @media (max-width: 680px) {
+        .topbar {
+          padding: 0 12px;
+          gap: 8px;
+        }
+        .header-meta-divider,
+        .header-issue-time,
+        .live-clock {
+          display: none;
+        }
+        .btn-topbar {
+          padding: 0 10px;
+          font-size: 12px;
+        }
+        .map-controls {
+          left: 12px;
+          bottom: 12px;
+        }
+        .app-shell.panel-collapsed .map-controls {
+          bottom: 112px;
+        }
+        .app-shell.panel-collapsed .map-bottom-right-stack {
+          left: 12px;
+          right: 12px;
+          bottom: 12px;
+          max-width: calc(100% - 24px);
+        }
+        .settings-panel {
+          width: calc(100vw - 24px);
+          right: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app-shell" class="app-shell">
+      <!-- ==================== TOP BAR ==================== -->
+      <header class="topbar">
+        <div class="topbar-brand">
+          <h1 class="brand-title">津波到達予測モニター</h1>
+          <span class="header-meta-divider" aria-hidden="true">·</span>
+          <span id="header-timestamp" class="header-issue-time">現在 発表なし</span>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="live-clock" aria-label="現在時刻">
+            <span>現在時刻</span>
+            <span id="live-clock-time" class="live-clock-time">--:--:--</span>
+          </div>
+
+          <button
+            id="btn-toggle-panel"
+            type="button"
+            class="btn-topbar is-active"
+            aria-expanded="true"
+            aria-controls="side-panel"
+          >
+            詳細パネル
+          </button>
+
+          <button
+            id="btn-sound-toggle"
+            type="button"
+            class="btn-topbar"
+            aria-label="音声再生のON/OFF切り替え"
+            aria-pressed="true"
+          >
+            音声: ON
+          </button>
+
+          <button
+            id="btn-gear"
+            type="button"
+            class="btn-topbar btn-icon-only"
+            aria-label="表示モード・音声設定"
+            aria-expanded="false"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="12" cy="12" r="3"></circle>
+              <path
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"
+              ></path>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- ==================== WORKSPACE: MAP MAIN + SIDE PANEL ==================== -->
+      <main class="workspace">
+        <!-- Main Interactive Map -->
+        <section class="map-stage" aria-label="日本地図・津波沿岸状況">
+          <div id="map-loading" class="map-loading-note">地図データを読み込み中...</div>
+          <svg id="map-svg" aria-label="日本地図と津波警報沿岸表示"></svg>
+          <div id="map-tooltip" class="map-tooltip"></div>
+
+          <div id="no-tsunami-telop" class="map-standby-card hidden" role="status" aria-live="polite">
+            <div class="map-standby-title">現在、津波警報・津波注意報は発表されていません</div>
+            <div class="map-standby-sub">
+              P2P地震情報 WebSocket に接続し、気象庁発表の津波予報電文を待機しています
+            </div>
+          </div>
+
+          <div class="map-controls" aria-label="地図操作">
+            <button id="btn-zoom-in" type="button" class="map-ctrl-btn" aria-label="拡大">＋</button>
+            <button id="btn-zoom-out" type="button" class="map-ctrl-btn" aria-label="縮小">－</button>
+            <button id="btn-zoom-reset" type="button" class="map-ctrl-btn">表示リセット</button>
+          </div>
+
+          <!-- Bottom-right Stack: Error-only WebSocket Badge + Collapsed Credits -->
+          <div class="map-bottom-right-stack">
+            <div
+              id="ws-status-badge"
+              class="ws-status-badge is-connecting hidden"
+              role="status"
+              aria-live="polite"
+            >
+              <span class="ws-dot" aria-hidden="true"></span>
+              <span id="ws-status-text">WebSocket 接続異常</span>
+            </div>
+
+            <aside id="map-credit-box" class="map-credit-box" aria-label="情報源・地図データ・免責事項">
+              <div class="credit-line-primary">
+                情報源: 気象庁防災情報 / P2P地震情報 JSON・WebSocket API
+              </div>
+              <div>
+                地図データ: D3.js / TopoJSON (Natural Earth, dataofjapan) / 津波予報区 (JMA-GIS-GeoJSON)
+              </div>
+              <div class="credit-line-disclaimer">
+                ※非公式ツールです。通信状況等により遅延が生じる場合があります。避難判断は公式発表に従ってください。
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- Right Side Panel: Alert Summary, Filter Legend, Forecast Cards, Disclaimer -->
+        <aside id="side-panel" class="side-panel" aria-label="予想到達時刻・高さパネル">
+          <div class="panel-summary">
+            <div class="summary-top-row">
+              <h2 class="summary-heading">予想到達時刻と高さ</h2>
+              <span id="summary-count" class="summary-count">0地域</span>
+            </div>
+            <div id="summary-banner" class="summary-banner">
+              <div>
+                <div id="summary-banner-title" class="summary-banner-text">
+                  現在 津波警報・注意報は発表されていません
+                </div>
+                <div id="summary-banner-sub" class="summary-banner-sub">
+                  発表時刻: 現在 発表なし
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Interactive Legend & Severity Filter -->
+          <div class="filter-bar" role="tablist" aria-label="警報種別凡例および絞り込み">
+            <button
+              type="button"
+              class="filter-tab active"
+              data-grade-filter="ALL"
+              role="tab"
+              aria-selected="true"
+            >
+              <span class="filter-tab-top">すべて</span>
+              <span id="count-all" class="filter-tab-count">0</span>
+            </button>
+            <button
+              type="button"
+              class="filter-tab"
+              data-grade-filter="MajorWarning"
+              role="tab"
+              aria-selected="false"
+            >
+              <span class="filter-tab-top">
+                <span class="swatch-rect" style="background-color: var(--color-major)"></span>
+                <span>大津波</span>
+              </span>
+              <span id="count-major" class="filter-tab-count">0</span>
+            </button>
+            <button
+              type="button"
+              class="filter-tab"
+              data-grade-filter="Warning"
+              role="tab"
+              aria-selected="false"
+            >
+              <span class="filter-tab-top">
+                <span class="swatch-rect" style="background-color: var(--color-warning)"></span>
+                <span>津波警報</span>
+              </span>
+              <span id="count-warning" class="filter-tab-count">0</span>
+            </button>
+            <button
+              type="button"
+              class="filter-tab"
+              data-grade-filter="Watch"
+              role="tab"
+              aria-selected="false"
+            >
+              <span class="filter-tab-top">
+                <span class="swatch-rect" style="background-color: var(--color-watch)"></span>
+                <span>注意報</span>
+              </span>
+              <span id="count-watch" class="filter-tab-count">0</span>
+            </button>
+          </div>
+
+          <!-- Forecast Cards Container -->
+          <div class="panel-cards-wrap">
+            <div id="tsunami-cards" class="tsunami-card-list" role="list" aria-label="対象沿岸リスト"></div>
+            <div id="table-empty" class="panel-empty-state hidden">
+              <div id="table-empty-title" class="panel-empty-title">
+                現在、津波警報・注意報は発表されていません
+              </div>
+              <div id="table-empty-sub" class="panel-empty-sub">
+                リアルタイム監視中は発表と同時に地図と一覧が自動更新されます。
+              </div>
+              <button id="btn-back-to-demo" type="button" class="btn-inline-action">
+                デモデータ（能登半島地震）で動作確認
+              </button>
+            </div>
+          </div>
+
+          <!-- Pagination & Auto-page Controls -->
+          <div id="pagination-bar" class="panel-pagination hidden">
+            <div class="page-nav-group">
+              <button id="btn-prev-page" type="button" class="btn-page" aria-label="前のページ">
+                ◀ 前へ
+              </button>
+              <span id="page-indicator" class="page-indicator">1 / 1</span>
+              <button id="btn-next-page" type="button" class="btn-page" aria-label="次のページ">
+                次へ ▶
+              </button>
+            </div>
+            <button id="btn-auto-page" type="button" class="btn-page">自動送り: OFF</button>
+          </div>
+
+          <!-- Bottom-right Credit & Unofficial Disclaimer Footer -->
+          <footer class="panel-footer-disclaimer">
+            <div class="credit-line-primary">
+              情報源: 気象庁防災情報 / P2P地震情報 JSON・WebSocket API
+            </div>
+            <div>
+              地図データ: D3.js / TopoJSON (Natural Earth, dataofjapan) / 津波予報区 (JMA-GIS-GeoJSON)
+            </div>
+            <div class="credit-line-disclaimer">
+              ※非公式の防災表示ツールです。通信回線や処理状況により情報反映に遅延が生じる場合があります。避難判断は必ず気象庁・自治体の公式発表に従ってください。
+            </div>
+          </footer>
+        </aside>
+      </main>
+
+      <!-- ==================== SETTINGS DRAWER ==================== -->
+      <div id="settings-panel" class="settings-panel" role="dialog" aria-label="表示モード・音声設定">
+        <div class="settings-title">データソース切替</div>
+
+        <button id="opt-live" type="button" class="mode-option active">
+          <span class="mode-option-label">リアルタイムWebSocketモード</span>
+          <span class="mode-option-desc">P2P地震情報 気象庁津波予報（常時プッシュ受信）</span>
+        </button>
+
+        <button id="opt-demo" type="button" class="mode-option">
+          <span class="mode-option-label">デモモード（動作検証用）</span>
+          <span class="mode-option-desc">1月1日(月) 16時13分発表・能登半島地震サンプル</span>
+        </button>
+
+        <button id="opt-xml" type="button" class="mode-option" style="display: none">
+          <span class="mode-option-label">XML訓練・テストモード</span>
+          <span id="opt-xml-desc" class="mode-option-desc">読込済みXMLを表示</span>
+        </button>
+
+        <div class="settings-xml-section">
+          <div class="settings-subtitle">訓練・テスト用 気象庁XML読込</div>
+          <div id="xml-drop-zone" class="xml-drop-zone">
+            <input id="xml-file-input" type="file" multiple style="display: none" />
+            <button id="btn-xml-select" type="button" class="btn-settings-sub" style="width: 100%">
+              XMLファイルを選択（複数可）
+            </button>
+            <div class="xml-drop-hint">
+              VTSE40 / VTSE50 / VTSE52（.xml・拡張子なし対応）<br />ここにドラッグ＆ドロップも可能
+            </div>
+          </div>
+
+          <div id="xml-nav-row" class="xml-nav-row hidden">
+            <button id="btn-xml-prev" type="button" class="btn-settings-sub">前の電文 ◀</button>
+            <span id="xml-nav-indicator" class="xml-nav-indicator">1 / 1</span>
+            <button id="btn-xml-next" type="button" class="btn-settings-sub">次の電文 ▶</button>
+          </div>
+
+          <div id="xml-file-list" class="xml-file-list hidden"></div>
+        </div>
+
+        <div class="settings-audio-section">
+          <div class="settings-subtitle">カスタム音声ファイル設定</div>
+
+          <div class="audio-control-row">
+            <span>音量</span>
+            <input
+              id="audio-volume-slider"
+              class="audio-volume-slider"
+              type="range"
+              min="0"
+              max="100"
+              value="80"
+              aria-label="音量調整"
+            />
+            <span id="audio-volume-val" class="audio-volume-val">80%</span>
+          </div>
+
+          <div class="audio-control-row">
+            <span>自動音声読み上げ（TTS）</span>
+            <button id="btn-tts-toggle" type="button" class="btn-tts-toggle active">ON</button>
+          </div>
+
+          <div id="audio-storage-error" class="audio-error-msg hidden"></div>
+
+          <div class="audio-slot-card" data-slot="warning">
+            <div class="audio-slot-header">
+              <span class="audio-slot-title">1. 大津波警報・津波警報 発令時</span>
+              <span class="audio-slot-badge" style="background: var(--color-warning)"></span>
+            </div>
+            <div id="audio-name-warning" class="audio-slot-filename">未登録</div>
+            <div class="audio-slot-btns">
+              <input id="audio-input-warning" type="file" accept="audio/*" style="display: none" />
+              <button type="button" class="btn-audio-mini" data-audio-pick="warning">選択</button>
+              <button type="button" class="btn-audio-mini" data-audio-test="warning" id="btn-audio-test-warning" disabled>
+                テスト再生
+              </button>
+              <button type="button" class="btn-audio-mini" data-audio-clear="warning" id="btn-audio-clear-warning" disabled>
+                クリア
+              </button>
+            </div>
+          </div>
+
+          <div class="audio-slot-card" data-slot="watch">
+            <div class="audio-slot-header">
+              <span class="audio-slot-title">2. 津波注意報 発令時</span>
+              <span class="audio-slot-badge" style="background: var(--color-watch)"></span>
+            </div>
+            <div id="audio-name-watch" class="audio-slot-filename">未登録</div>
+            <div class="audio-slot-btns">
+              <input id="audio-input-watch" type="file" accept="audio/*" style="display: none" />
+              <button type="button" class="btn-audio-mini" data-audio-pick="watch">選択</button>
+              <button type="button" class="btn-audio-mini" data-audio-test="watch" id="btn-audio-test-watch" disabled>
+                テスト再生
+              </button>
+              <button type="button" class="btn-audio-mini" data-audio-clear="watch" id="btn-audio-clear-watch" disabled>
+                クリア
+              </button>
+            </div>
+          </div>
+
+          <div class="audio-slot-card" data-slot="cancel">
+            <div class="audio-slot-header">
+              <span class="audio-slot-title">3. 警報・注意報 解除時</span>
+              <span class="audio-slot-badge" style="background: #64748b"></span>
+            </div>
+            <div id="audio-name-cancel" class="audio-slot-filename">未登録</div>
+            <div class="audio-slot-btns">
+              <input id="audio-input-cancel" type="file" accept="audio/*" style="display: none" />
+              <button type="button" class="btn-audio-mini" data-audio-pick="cancel">選択</button>
+              <button type="button" class="btn-audio-mini" data-audio-test="cancel" id="btn-audio-test-cancel" disabled>
+                テスト再生
+              </button>
+              <button type="button" class="btn-audio-mini" data-audio-clear="cancel" id="btn-audio-clear-cancel" disabled>
+                クリア
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-actions">
+          <div id="api-status-text" class="settings-meta">現在: P2P地震情報 APIを取得中...</div>
+          <button id="btn-refresh-api" type="button" class="btn-settings-sub" style="display: block">
+            最新APIデータを再取得
+          </button>
+          <button id="btn-reset-zoom" type="button" class="btn-settings-sub">
+            地図の表示位置をリセット
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        "use strict";
+
+        // ============================================================
+        // 1. CONSTANTS & DEMO DATASET (Jan 1, 2024 16:13 JST Noto Data)
+        // ============================================================
+        const CDN_URLS = {
+          world: "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json",
+          japan: "https://cdn.jsdelivr.net/gh/dataofjapan/land@master/japan.topojson",
+          tsunami:
+            "https://cdn.jsdelivr.net/gh/Ichihai1415/JMA-GIS-GeoJSON@release/AreaTsunami_GIS_20240520_01.geojson",
+        };
+
+        const P2P_API_URL = "https://api.p2pquake.net/v2/jma/tsunami?limit=5";
+        const P2P_WS_URL = "wss://api.p2pquake.net/v2/ws";
+
+        const GRADE_COLOR = {
+          MajorWarning: "#c026d3",
+          Warning: "#ef4444",
+          Watch: "#eab308",
+        };
+
+        const GRADE_LABEL = {
+          MajorWarning: "大津波警報",
+          Warning: "津波警報",
+          Watch: "津波注意報",
+        };
+
+        const GRADE_PRIORITY = {
+          MajorWarning: 3,
+          Warning: 2,
+          Watch: 1,
+        };
+
+        const DEMO_BULLETIN = {
+          mode: "demo",
+          mapTimestamp: "1月1日(月) 16時13分発表",
+          tableTimestamp: "1月1日(月) 16時13分発表",
+          cancelled: false,
+          areas: [
+            { name: "佐渡", grade: "Warning", timeText: "到達中と推測", heightText: "3m", isArrivingCondition: true, arrivalDateMs: 1704093180000 },
+            { name: "石川県能登", grade: "Warning", timeText: "到達中と推測", heightText: "3m", isArrivingCondition: true, arrivalDateMs: 1704093180000 },
+            { name: "富山県", grade: "Warning", timeText: "到達中と推測", heightText: "3m", isArrivingCondition: true, arrivalDateMs: 1704093180000 },
+            { name: "新潟県上中下越", grade: "Warning", timeText: "到達中と推測", heightText: "3m", isArrivingCondition: true, arrivalDateMs: 1704093180000 },
+            { name: "山形県", grade: "Watch", timeText: "16時40分", heightText: "1m", isArrivingCondition: false, arrivalDateMs: 1704094800000 },
+            { name: "石川県加賀", grade: "Watch", timeText: "16時40分", heightText: "1m", isArrivingCondition: false, arrivalDateMs: 1704094800000 },
+            { name: "福井県", grade: "Watch", timeText: "16時40分", heightText: "1m", isArrivingCondition: false, arrivalDateMs: 1704094800000 },
+            { name: "秋田県", grade: "Watch", timeText: "16時50分", heightText: "1m", isArrivingCondition: false, arrivalDateMs: 1704095400000 },
+            { name: "京都府", grade: "Watch", timeText: "16時50分", heightText: "1m", isArrivingCondition: false, arrivalDateMs: 1704095400000 },
+            { name: "兵庫県北部", grade: "Watch", timeText: "17時00分", heightText: "1m", isArrivingCondition: false, arrivalDateMs: 1704096000000 },
+            { name: "隠岐", grade: "Watch", timeText: "17時00分", heightText: "1m", isArrivingCondition: false, arrivalDateMs: 1704096000000 },
+            { name: "鳥取県", grade: "Watch", timeText: "17時10分", heightText: "1m", isArrivingCondition: false, arrivalDateMs: 1704096600000 },
+            { name: "青森県日本海沿岸", grade: "Watch", timeText: "17時20分", heightText: "1m", isArrivingCondition: false, arrivalDateMs: 1704097200000 },
+            { name: "島根県出雲・石見", grade: "Watch", timeText: "17時20分", heightText: "1m", isArrivingCondition: false, arrivalDateMs: 1704097200000 },
+            { name: "北海道日本海沿岸南部", grade: "Watch", timeText: "17時30分", heightText: "1m", isArrivingCondition: false, arrivalDateMs: 1704097800000 },
+            { name: "山口県日本海沿岸", grade: "Watch", timeText: "17時50分", heightText: "1m", isArrivingCondition: false, arrivalDateMs: 1704099000000 },
+            { name: "北海道日本海沿岸北部", grade: "Watch", timeText: "18時00分", heightText: "1m", isArrivingCondition: false, arrivalDateMs: 1704099600000 },
+          ],
+        };
+
+        // ============================================================
+        // 2. APPLICATION STATE
+        // ============================================================
+        const EMPTY_LIVE_BULLETIN = {
+          mode: "live",
+          mapTimestamp: "現在 発表なし",
+          tableTimestamp: "現在 発表なし",
+          cancelled: true,
+          areas: [],
+        };
+
+        const AUDIO_STORAGE_KEY = "tsunami_tv_audio_settings_v1";
+
+        const state = {
+          panelOpen: true,
+          gradeFilter: "ALL", // "ALL" | "MajorWarning" | "Warning" | "Watch"
+          selectedAreaName: null,
+          mode: "live", // "demo" | "live" | "xml"
+          initialFetchPending: true,
+          bulletin: EMPTY_LIVE_BULLETIN,
+          lastLiveKey: null,
+          lastLiveSig: null,
+          ws: {
+            socket: null,
+            reconnectAttempt: 0,
+            reconnectTimer: null,
+            countdownTimer: null,
+            status: "connecting", // "connected" | "connecting" | "reconnecting" | "standby"
+          },
+          xmlBulletins: [],
+          xmlIndex: 0,
+          pageIndex: 0,
+          pageSize: 5,
+          autoPage: false,
+          autoPageTimer: null,
+          audioSettings: {
+            soundEnabled: true,
+            ttsEnabled: true,
+            volume: 0.8,
+            slots: {
+              warning: null,
+              watch: null,
+              cancel: null,
+            },
+          },
+          playback: {
+            token: 0,
+            currentAudio: null,
+          },
+          geo: {
+            loaded: false,
+            surroundingFeatures: [],
+            japanFeatures: [],
+            tsunamiFeatures: [],
+            tsunamiByName: new Map(),
+            resolvedNameCache: new Map(),
+            mainPathCache: new Map(),
+            activeMainNames: [],
+          },
+          currentK: 1,
+        };
+
+        // ============================================================
+        // 3. DOM REFERENCES
+        // ============================================================
+        const elAppShell = document.getElementById("app-shell");
+        const elHeaderTimestamp = document.getElementById("header-timestamp");
+        const elMapLoading = document.getElementById("map-loading");
+        const elMapTooltip = document.getElementById("map-tooltip");
+        const elNoTsunamiTelop = document.getElementById("no-tsunami-telop");
+        const elBtnTogglePanel = document.getElementById("btn-toggle-panel");
+
+        const elSummaryCount = document.getElementById("summary-count");
+        const elSummaryBanner = document.getElementById("summary-banner");
+        const elSummaryBannerTitle = document.getElementById("summary-banner-title");
+        const elSummaryBannerSub = document.getElementById("summary-banner-sub");
+        const elCountAll = document.getElementById("count-all");
+        const elCountMajor = document.getElementById("count-major");
+        const elCountWarning = document.getElementById("count-warning");
+        const elCountWatch = document.getElementById("count-watch");
+        const elFilterTabs = document.querySelectorAll(".filter-tab[data-grade-filter]");
+
+        const elCards = document.getElementById("tsunami-cards");
+        const elTableEmpty = document.getElementById("table-empty");
+        const elTableEmptyTitle = document.getElementById("table-empty-title");
+        const elTableEmptySub = document.getElementById("table-empty-sub");
+        const elPaginationBar = document.getElementById("pagination-bar");
+        const elPageIndicator = document.getElementById("page-indicator");
+        const elBtnPrevPage = document.getElementById("btn-prev-page");
+        const elBtnNextPage = document.getElementById("btn-next-page");
+        const elBtnAutoPage = document.getElementById("btn-auto-page");
+        const elLiveClockTime = document.getElementById("live-clock-time");
+        const elWsStatusBadge = document.getElementById("ws-status-badge");
+        const elWsStatusText = document.getElementById("ws-status-text");
+
+        const elBtnSoundToggle = document.getElementById("btn-sound-toggle");
+        const elBtnGear = document.getElementById("btn-gear");
+        const elSettingsPanel = document.getElementById("settings-panel");
+        const elOptDemo = document.getElementById("opt-demo");
+        const elOptLive = document.getElementById("opt-live");
+        const elOptXml = document.getElementById("opt-xml");
+        const elOptXmlDesc = document.getElementById("opt-xml-desc");
+        const elXmlDropZone = document.getElementById("xml-drop-zone");
+        const elXmlFileInput = document.getElementById("xml-file-input");
+        const elBtnXmlSelect = document.getElementById("btn-xml-select");
+        const elXmlNavRow = document.getElementById("xml-nav-row");
+        const elBtnXmlPrev = document.getElementById("btn-xml-prev");
+        const elBtnXmlNext = document.getElementById("btn-xml-next");
+        const elXmlNavIndicator = document.getElementById("xml-nav-indicator");
+        const elXmlFileList = document.getElementById("xml-file-list");
+        const elVolumeSlider = document.getElementById("audio-volume-slider");
+        const elVolumeVal = document.getElementById("audio-volume-val");
+        const elBtnTtsToggle = document.getElementById("btn-tts-toggle");
+        const elAudioStorageError = document.getElementById("audio-storage-error");
+        const elApiStatus = document.getElementById("api-status-text");
+        const elBtnRefreshApi = document.getElementById("btn-refresh-api");
+        const elBtnResetZoom = document.getElementById("btn-reset-zoom");
+
+        // ============================================================
+        // 4. DATA FORMATTING & PRIORITY SORT HELPERS
+        // ============================================================
+        function toHalfWidth(str) {
+          if (!str) return "";
+          return String(str)
+            .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+            .replace(/．/g, ".")
+            .replace(/ｍ/g, "m")
+            .replace(/\s+/g, "");
+        }
+
+        function formatIssueTimestamps(rawTime) {
+          if (!rawTime) {
+            return { mapText: "発表時刻不明", tableText: "発表時刻不明" };
+          }
+          const match = rawTime.match(/(\d{4})\/(\d{2})\/(\d{2})\s+(\d{2}):(\d{2})/);
+          if (!match) {
+            return { mapText: rawTime + "発表", tableText: rawTime + "発表" };
+          }
+          const year = Number(match[1]);
+          const month = Number(match[2]);
+          const day = Number(match[3]);
+          const hour = Number(match[4]);
+          const minute = match[5];
+          const dt = new Date(year, month - 1, day);
+          const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
+          const wd = weekdays[dt.getDay()];
+          return {
+            mapText: `${month}月${day}日(${wd}) ${hour}時${minute}分発表`,
+            tableText: `${month}月${day}日(${wd}) ${hour}時${minute}分発表`,
+          };
+        }
+
+        function parseJstStringToMs(rawStr) {
+          if (!rawStr) return null;
+          const m = String(rawStr)
+            .trim()
+            .match(/(\d{4})[\/\-](\d{2})[\/\-](\d{2})[\sT]+(\d{2}):(\d{2})(?::(\d{2}))?/);
+          if (!m) return null;
+          return Date.UTC(
+            Number(m[1]),
+            Number(m[2]) - 1,
+            Number(m[3]),
+            Number(m[4]) - 9,
+            Number(m[5]),
+            Number(m[6] || 0)
+          );
+        }
+
+        function isArrivingConditionText(text) {
+          if (!text) return false;
+          return (
+            text.includes("到達中") ||
+            text.includes("ただちに津波来襲") ||
+            text.includes("ただちに到達") ||
+            text.includes("第１波の到達を確認") ||
+            text.includes("到達確認")
+          );
+        }
+
+        function isAreaArrivingNow(item, mode = state.mode) {
+          if (!item) return false;
+          if (item.isArrivingCondition || isArrivingConditionText(item.timeText)) {
+            return true;
+          }
+          if (item.arrivalDateMs && mode !== "demo") {
+            const now = Date.now();
+            if (mode === "live" || now - item.arrivalDateMs < 24 * 60 * 60 * 1000) {
+              return now >= item.arrivalDateMs;
+            }
+          }
+          return false;
+        }
+
+        function parseHeightValue(heightText) {
+          if (!heightText) return -1;
+          const t = toHalfWidth(heightText);
+          if (t.includes("巨大")) return 100;
+          if (t.includes("高い")) return 20;
+          if (t.includes("0.2m未満") || t.includes("若干")) return 0.1;
+          const m = t.match(/(\d+(?:\.\d+)?)/);
+          if (m) {
+            const val = parseFloat(m[1]);
+            return t.includes("超") ? val + 0.5 : val;
+          }
+          return -1;
+        }
+
+        function sortAreasByPriority(areas, mode = state.mode) {
+          return [...areas].sort((a, b) => {
+            const gDiff = (GRADE_PRIORITY[b.grade] || 0) - (GRADE_PRIORITY[a.grade] || 0);
+            if (gDiff !== 0) return gDiff;
+
+            const arrA = isAreaArrivingNow(a, mode) ? 1 : 0;
+            const arrB = isAreaArrivingNow(b, mode) ? 1 : 0;
+            if (arrB !== arrA) return arrB - arrA;
+
+            const tA = a.arrivalDateMs || Number.MAX_SAFE_INTEGER;
+            const tB = b.arrivalDateMs || Number.MAX_SAFE_INTEGER;
+            if (tA !== tB) return tA - tB;
+
+            const hDiff = parseHeightValue(b.heightText) - parseHeightValue(a.heightText);
+            if (hDiff !== 0) return hDiff;
+
+            return (a.name || "").localeCompare(b.name || "", "ja");
+          });
+        }
+
+        function formatArrivalTime(firstHeight, immediate) {
+          if (firstHeight && firstHeight.condition) {
+            const cond = firstHeight.condition;
+            if (cond.includes("到達中と推測")) return "到達中と推測";
+            if (cond.includes("ただちに津波来襲")) return "ただちに到達";
+            if (cond.includes("第１波の到達を確認")) return "到達確認";
+            return cond;
+          }
+          if (immediate) return "到達中と推測";
+          if (firstHeight && firstHeight.arrivalTime) {
+            const m = firstHeight.arrivalTime.match(/(\d{2}):(\d{2})/);
+            if (m) return `${Number(m[1])}時${m[2]}分`;
+          }
+          return "確認中";
+        }
+
+        function formatMaxHeight(maxHeight) {
+          if (!maxHeight) return "不明";
+          if (maxHeight.description) {
+            return toHalfWidth(maxHeight.description);
+          }
+          if (typeof maxHeight.value === "number") {
+            return `${maxHeight.value}m`;
+          }
+          return "不明";
+        }
+
+        function normalizeP2PGrade(grade) {
+          if (grade === "MajorWarning") return "MajorWarning";
+          if (grade === "Warning") return "Warning";
+          if (grade === "Advisory" || grade === "Watch") return "Watch";
+          return "Watch";
+        }
+
+        function extractP2PId(rawRecord) {
+          if (!rawRecord) return "";
+          const rawId = rawRecord._id || rawRecord.id;
+          if (!rawId) return "";
+          if (typeof rawId === "object" && rawId.$oid) return String(rawId.$oid);
+          return String(rawId);
+        }
+
+        function computeTsunamiContentSig(rawRecord) {
+          if (!rawRecord) return "empty";
+          const ts = (rawRecord.issue && rawRecord.issue.time) || rawRecord.time || "";
+          const cancelled = rawRecord.cancelled ? "1" : "0";
+          const areas = Array.isArray(rawRecord.areas) ? rawRecord.areas : [];
+          let areaPart = "";
+          for (let i = 0; i < areas.length; i++) {
+            const a = areas[i];
+            const fh = a.firstHeight
+              ? `${a.firstHeight.condition || ""}@${a.firstHeight.arrivalTime || ""}`
+              : "";
+            const mh = a.maxHeight
+              ? `${a.maxHeight.description || ""}:${a.maxHeight.value ?? ""}`
+              : "";
+            areaPart += `${i ? ";" : ""}${a.name || ""}:${normalizeP2PGrade(a.grade)}:${fh}:${mh}`;
+          }
+          return `${ts}|${cancelled}|${areaPart}`;
+        }
+
+        function computeTsunamiBulletinKey(rawRecord) {
+          return extractP2PId(rawRecord) || computeTsunamiContentSig(rawRecord);
+        }
+
+        function parseP2PBulletin(records) {
+          if (!Array.isArray(records) || records.length === 0) {
+            return {
+              mode: "live",
+              bulletinKey: "empty",
+              mapTimestamp: "現在 発表なし",
+              tableTimestamp: "現在 発表なし",
+              cancelled: true,
+              areas: [],
+            };
+          }
+          const latest = records[0];
+          const bulletinKey = computeTsunamiBulletinKey(latest);
+          const tsSource = (latest.issue && latest.issue.time) || latest.time;
+          const ts = formatIssueTimestamps(tsSource);
+
+          if (latest.cancelled || !Array.isArray(latest.areas) || latest.areas.length === 0) {
+            return {
+              mode: "live",
+              bulletinKey,
+              mapTimestamp: "現在 発表なし",
+              tableTimestamp: "現在 発表なし",
+              cancelled: true,
+              areas: [],
+            };
+          }
+
+          const mappedAreas = latest.areas.map((a) => {
+            const timeText = formatArrivalTime(a.firstHeight, a.immediate);
+            const arrivalDateMs =
+              a.firstHeight && a.firstHeight.arrivalTime
+                ? parseJstStringToMs(a.firstHeight.arrivalTime)
+                : null;
+            return {
+              name: a.name,
+              grade: normalizeP2PGrade(a.grade),
+              timeText,
+              heightText: formatMaxHeight(a.maxHeight),
+              arrivalDateMs,
+              isArrivingCondition: Boolean(a.immediate) || isArrivingConditionText(timeText),
+            };
+          });
+
+          const sortedAreas = sortAreasByPriority(mappedAreas, "live");
+
+          return {
+            mode: "live",
+            bulletinKey,
+            mapTimestamp: ts.mapText,
+            tableTimestamp: ts.tableText,
+            cancelled: false,
+            areas: sortedAreas,
+          };
+        }
+
+        // ============================================================
+        // 4B. JMA XML (VTSE40 / VTSE50 / VTSE52) PARSER
+        // ============================================================
+        function xmlChild(parent, localName) {
+          if (!parent) return null;
+          for (let i = 0; i < parent.children.length; i++) {
+            if (parent.children[i].localName === localName) {
+              return parent.children[i];
+            }
+          }
+          return null;
+        }
+
+        function xmlChildren(parent, localName) {
+          if (!parent) return [];
+          const out = [];
+          for (let i = 0; i < parent.children.length; i++) {
+            if (parent.children[i].localName === localName) {
+              out.push(parent.children[i]);
+            }
+          }
+          return out;
+        }
+
+        function xmlDescendant(parent, localName) {
+          if (!parent) return null;
+          const list = parent.getElementsByTagNameNS("*", localName);
+          return list && list.length > 0 ? list[0] : null;
+        }
+
+        function xmlText(parent, localName) {
+          const node = xmlChild(parent, localName) || xmlDescendant(parent, localName);
+          return node ? node.textContent.trim() : "";
+        }
+
+        function parseIsoToJstParts(isoStr) {
+          if (!isoStr) return null;
+          const m = isoStr.trim().match(
+            /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(?:\+09:00)?$/
+          );
+          if (m) {
+            const year = Number(m[1]);
+            const month = Number(m[2]);
+            const day = Number(m[3]);
+            const hour = Number(m[4]);
+            const minute = m[5];
+            const dt = new Date(Date.UTC(year, month - 1, day));
+            const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
+            return {
+              year,
+              month,
+              day,
+              hour,
+              minute,
+              wd: weekdays[dt.getUTCDay()],
+              ms: Date.parse(isoStr) || Date.UTC(year, month - 1, day, hour - 9, Number(minute)),
+            };
+          }
+          const parsed = new Date(isoStr);
+          if (Number.isNaN(parsed.getTime())) return null;
+          const jstMs = parsed.getTime() + 9 * 60 * 60 * 1000;
+          const jst = new Date(jstMs);
+          const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
+          return {
+            year: jst.getUTCFullYear(),
+            month: jst.getUTCMonth() + 1,
+            day: jst.getUTCDate(),
+            hour: jst.getUTCHours(),
+            minute: String(jst.getUTCMinutes()).padStart(2, "0"),
+            wd: weekdays[jst.getUTCDay()],
+            ms: parsed.getTime(),
+          };
+        }
+
+        function formatXmlReportTimestamps(isoStr) {
+          const p = parseIsoToJstParts(isoStr);
+          if (!p) {
+            return { mapText: "発表時刻不明", tableText: "発表時刻不明", ms: 0 };
+          }
+          const text = `${p.month}月${p.day}日(${p.wd}) ${p.hour}時${p.minute}分発表`;
+          return { mapText: text, tableText: text, ms: p.ms };
+        }
+
+        function mapXmlKindToGrade(code, name) {
+          const c = (code || "").trim();
+          const n = (name || "").trim();
+          if (c === "52" || c === "53" || n.includes("大津波警報")) {
+            return "MajorWarning";
+          }
+          if (
+            c === "71" ||
+            c === "72" ||
+            c === "73" ||
+            c === "00" ||
+            n.includes("解除") ||
+            n.includes("津波予報") ||
+            n.includes("若干の海面変動") ||
+            n.includes("津波なし")
+          ) {
+            return null;
+          }
+          if (c === "51" || n.includes("津波警報")) {
+            return "Warning";
+          }
+          if (c === "62" || c === "60" || n.includes("津波注意報")) {
+            return "Watch";
+          }
+          return null;
+        }
+
+        function parseJmaXmlTsunami(xmlString, fileName) {
+          const cleaned = String(xmlString || "")
+            .replace(/^\uFEFF/, "")
+            .trimStart();
+          const parser = new DOMParser();
+          const doc = parser.parseFromString(cleaned, "application/xml");
+          const parserErr = doc.getElementsByTagName("parsererror");
+          if (parserErr && parserErr.length > 0) {
+            throw new Error(`XML構文エラー (${fileName})`);
+          }
+
+          const root = doc.documentElement;
+          const head = xmlChild(root, "Head");
+          const control = xmlChild(root, "Control");
+          const body = xmlChild(root, "Body");
+
+          const infoType = head ? xmlText(head, "InfoType") : "";
+          const reportDateTime =
+            (head && (xmlText(head, "ReportDateTime") || xmlText(head, "TargetDateTime"))) ||
+            (control && xmlText(control, "DateTime")) ||
+            "";
+          const ts = formatXmlReportTimestamps(reportDateTime);
+
+          if (infoType === "取消") {
+            return {
+              mode: "xml",
+              fileName,
+              reportDateMs: ts.ms,
+              mapTimestamp: "現在 発表なし",
+              tableTimestamp: "現在 発表なし",
+              cancelled: true,
+              areas: [],
+            };
+          }
+
+          const tsunamiEl = body ? xmlChild(body, "Tsunami") : null;
+          const forecastEl = tsunamiEl ? xmlChild(tsunamiEl, "Forecast") : null;
+          const items = forecastEl ? xmlChildren(forecastEl, "Item") : [];
+
+          const parsedAreas = [];
+          for (const item of items) {
+            const categoryEl = xmlChild(item, "Category");
+            const kindEl = categoryEl ? xmlChild(categoryEl, "Kind") : null;
+            const kindCode = kindEl ? xmlText(kindEl, "Code") : "";
+            const kindName = kindEl ? xmlText(kindEl, "Name") : "";
+
+            const grade = mapXmlKindToGrade(kindCode, kindName);
+            if (!grade) continue;
+
+            const areaEl = xmlChild(item, "Area");
+            const areaName = areaEl ? xmlText(areaEl, "Name") : "";
+            if (!areaName) continue;
+
+            const firstHeightEl = xmlChild(item, "FirstHeight");
+            let timeText = "確認中";
+            let arrivalDateMs = null;
+            let isArrivingCondition = false;
+            if (firstHeightEl) {
+              const condText = xmlText(firstHeightEl, "Condition");
+              const arrivalIso = xmlText(firstHeightEl, "ArrivalTime");
+              if (arrivalIso) {
+                const ap = parseIsoToJstParts(arrivalIso);
+                if (ap) {
+                  arrivalDateMs = ap.ms;
+                  if (!condText) {
+                    timeText = `${ap.hour}時${ap.minute}分`;
+                  }
+                }
+              }
+              if (condText) {
+                timeText = condText;
+                isArrivingCondition = isArrivingConditionText(condText);
+              }
+            }
+
+            const maxHeightEl = xmlChild(item, "MaxHeight");
+            let heightText = "不明";
+            if (maxHeightEl) {
+              const thEl = xmlChild(maxHeightEl, "TsunamiHeight");
+              if (thEl) {
+                const descAttr = thEl.getAttribute("description");
+                if (descAttr && descAttr.trim()) {
+                  heightText = toHalfWidth(descAttr.trim());
+                } else {
+                  const valText = thEl.textContent ? thEl.textContent.trim() : "";
+                  const unitAttr = thEl.getAttribute("unit") || "";
+                  if (valText) {
+                    heightText = toHalfWidth(valText + unitAttr);
+                  }
+                }
+              }
+              if (heightText === "不明") {
+                const maxCond = xmlText(maxHeightEl, "Condition");
+                if (maxCond) heightText = maxCond;
+              }
+            }
+
+            parsedAreas.push({
+              name: areaName,
+              grade,
+              timeText,
+              heightText,
+              arrivalDateMs,
+              isArrivingCondition,
+            });
+          }
+
+          if (parsedAreas.length === 0) {
+            return {
+              mode: "xml",
+              fileName,
+              reportDateMs: ts.ms,
+              mapTimestamp: "現在 発表なし",
+              tableTimestamp: "現在 発表なし",
+              cancelled: true,
+              areas: [],
+            };
+          }
+
+          const sortedParsedAreas = sortAreasByPriority(parsedAreas, "xml");
+
+          return {
+            mode: "xml",
+            fileName,
+            reportDateMs: ts.ms,
+            mapTimestamp: ts.mapText,
+            tableTimestamp: ts.tableText,
+            cancelled: false,
+            areas: sortedParsedAreas,
+          };
+        }
+
+        // ============================================================
+        // 5. D3 MAIN MAP RENDERING WITH PRE-CACHED COASTLINE PATHS
+        // ============================================================
+        let mainSvg, mainRootG, mainPath, mainProjection, mainZoomBehavior;
+
+        function buildMainMap() {
+          const svgEl = document.getElementById("map-svg");
+          const width = svgEl.clientWidth || window.innerWidth;
+          const height = svgEl.clientHeight || window.innerHeight;
+          if (width < 20 || height < 20) return;
+
+          mainSvg = d3.select("#map-svg").attr("viewBox", `0 0 ${width} ${height}`);
+          mainSvg.selectAll("*").remove();
+
+          mainRootG = mainSvg.append("g").attr("class", "map-viewport-group");
+
+          const scale = Math.min(width * 1.68, height * 2.45);
+          mainProjection = d3
+            .geoMercator()
+            .center([136.4, 37.5])
+            .scale(scale)
+            .translate([width * 0.52, height * 0.52]);
+
+          mainPath = d3.geoPath().projection(mainProjection);
+
+          // Layer 1: Surrounding landmasses
+          mainRootG
+            .append("g")
+            .attr("class", "layer-surrounding")
+            .selectAll("path")
+            .data(state.geo.surroundingFeatures)
+            .join("path")
+            .attr("d", mainPath)
+            .attr("fill", "#1d2636")
+            .attr("fill-opacity", 0.55)
+            .attr("stroke", "#334155")
+            .attr("stroke-width", 0.65);
+
+          // Layer 2: Japan 47 prefectures
+          mainRootG
+            .append("g")
+            .attr("class", "layer-japan")
+            .selectAll("path")
+            .data(state.geo.japanFeatures)
+            .join("path")
+            .attr("d", mainPath)
+            .attr("fill", "#2b3546")
+            .attr("stroke", "#475569")
+            .attr("stroke-width", 0.8);
+
+          // Layer 3: Pre-render & cache all 70 tsunami forecast coastline paths in memory
+          const tsunamiLayer = mainRootG.append("g").attr("class", "layer-tsunami");
+          state.geo.mainPathCache = new Map();
+          state.geo.activeMainNames = [];
+
+          for (const feature of state.geo.tsunamiFeatures) {
+            const name = feature.properties && feature.properties.name;
+            if (!name) continue;
+            const pathData = mainPath(feature);
+            if (!pathData) continue;
+
+            const pathNode = document.createElementNS("http://www.w3.org/2000/svg", "path");
+            pathNode.setAttribute("class", "tsunami-line");
+            pathNode.setAttribute("d", pathData);
+            pathNode.setAttribute("fill", "none");
+            pathNode.setAttribute("stroke", GRADE_COLOR.Watch);
+            pathNode.setAttribute("stroke-width", "4.4");
+            pathNode.setAttribute("stroke-linecap", "round");
+            pathNode.setAttribute("stroke-linejoin", "round");
+            pathNode.style.display = "none";
+            pathNode.style.cursor = "pointer";
+
+            pathNode.addEventListener("mouseenter", function (event) {
+              const area = this.__areaData;
+              if (!area) return;
+              const bg = GRADE_COLOR[area.grade] || GRADE_COLOR.Watch;
+              const fg = area.grade === "Watch" ? "#111111" : "#ffffff";
+              const detail = area.timeText
+                ? `（${escapeHtml(area.timeText)} / 予想 ${escapeHtml(area.heightText || "確認中")}）`
+                : "（詳細解析中...）";
+              elMapTooltip.innerHTML = `<span class="tt-grade" style="background:${bg};color:${fg}">${
+                GRADE_LABEL[area.grade] || "津波注意報"
+              }</span>${escapeHtml(area.name)}${detail}`;
+              elMapTooltip.style.display = "block";
+              positionTooltip(event);
+            });
+            pathNode.addEventListener("mousemove", positionTooltip);
+            pathNode.addEventListener("mouseleave", function () {
+              elMapTooltip.style.display = "none";
+            });
+            pathNode.addEventListener("click", function () {
+              const area = this.__areaData;
+              if (!area) return;
+              focusCardFromMap(area.name);
+            });
+
+            tsunamiLayer.node().appendChild(pathNode);
+            state.geo.mainPathCache.set(name, pathNode);
+          }
+
+          mainZoomBehavior = d3
+            .zoom()
+            .scaleExtent([0.6, 16])
+            .on("zoom", (event) => {
+              state.currentK = event.transform.k;
+              mainRootG.attr("transform", event.transform);
+              updateStrokeWidths();
+            });
+
+          mainSvg.call(mainZoomBehavior);
+          updateMainMapHighlights();
+        }
+
+        function updateStrokeWidths() {
+          if (!mainRootG) return;
+          const k = state.currentK || 1;
+          mainRootG.selectAll(".layer-surrounding path").attr("stroke-width", 0.65 / k);
+          mainRootG.selectAll(".layer-japan path").attr("stroke-width", 0.8 / k);
+          const baseWidth = 4.4 / Math.pow(k, 0.72);
+          const focusedWidth = 6.2 / Math.pow(k, 0.72);
+          for (const canonicalName of state.geo.activeMainNames) {
+            const node = state.geo.mainPathCache.get(canonicalName);
+            if (node) {
+              const isFocused = node.classList.contains("is-focused");
+              node.setAttribute("stroke-width", String(isFocused ? focusedWidth : baseWidth));
+            }
+          }
+        }
+
+        function updateMainMapHighlights(overrideAreas) {
+          if (!mainRootG || !state.geo.loaded) return;
+          const layerEl = mainRootG.select(".layer-tsunami").node();
+          if (!layerEl) return;
+
+          for (const prevName of state.geo.activeMainNames) {
+            const prevNode = state.geo.mainPathCache.get(prevName);
+            if (prevNode) {
+              prevNode.style.display = "none";
+              prevNode.classList.remove("is-focused");
+              prevNode.style.filter = "";
+              prevNode.__areaData = null;
+            }
+          }
+          state.geo.activeMainNames = [];
+
+          const sourceAreas = Array.isArray(overrideAreas)
+            ? overrideAreas
+            : state.bulletin.areas || [];
+          if (sourceAreas.length === 0) return;
+
+          const k = state.currentK || 1;
+          const baseWidth = 4.4 / Math.pow(k, 0.72);
+          const focusedWidth = 6.2 / Math.pow(k, 0.72);
+
+          const drawOrder = [...sourceAreas].sort(
+            (a, b) => (GRADE_PRIORITY[a.grade] || 0) - (GRADE_PRIORITY[b.grade] || 0)
+          );
+
+          for (const area of drawOrder) {
+            const canonical = resolveTsunamiCanonicalName(area.name);
+            if (!canonical) continue;
+            const node = state.geo.mainPathCache.get(canonical);
+            if (!node) continue;
+
+            const color = GRADE_COLOR[area.grade] || GRADE_COLOR.Watch;
+            const isSelected = state.selectedAreaName && state.selectedAreaName === area.name;
+            const isDimmedByFilter =
+              state.gradeFilter !== "ALL" && area.grade !== state.gradeFilter;
+
+            node.setAttribute("stroke", color);
+            node.setAttribute("stroke-width", String(isSelected ? focusedWidth : baseWidth));
+            node.setAttribute("stroke-opacity", isDimmedByFilter ? "0.22" : "1");
+            node.classList.toggle("is-focused", Boolean(isSelected));
+            node.style.filter = isSelected ? `drop-shadow(0 0 4px ${color})` : "";
+            node.__areaData = area;
+            node.style.display = "";
+            layerEl.appendChild(node);
+            state.geo.activeMainNames.push(canonical);
+          }
+        }
+
+        function positionTooltip(event) {
+          const pad = 14;
+          const x = Math.min(window.innerWidth - 280, event.clientX + pad);
+          const y = Math.max(64, event.clientY - 38);
+          elMapTooltip.style.left = x + "px";
+          elMapTooltip.style.top = y + "px";
+        }
+
+        function resolveTsunamiCanonicalName(areaName) {
+          if (!areaName) return null;
+          const cached = state.geo.resolvedNameCache.get(areaName);
+          if (cached !== undefined) return cached;
+
+          let matchedName = null;
+          if (state.geo.tsunamiByName.has(areaName)) {
+            matchedName = areaName;
+          } else {
+            const trimmed = areaName.replace(/[\s　]+/g, "");
+            for (const f of state.geo.tsunamiFeatures) {
+              const fname = f.properties && f.properties.name ? f.properties.name : "";
+              const ftrimmed = fname.replace(/[\s　]+/g, "");
+              if (ftrimmed === trimmed) {
+                matchedName = fname;
+                break;
+              }
+            }
+            if (!matchedName) {
+              for (const f of state.geo.tsunamiFeatures) {
+                const fname = f.properties && f.properties.name ? f.properties.name : "";
+                const ftrimmed = fname.replace(/[\s　]+/g, "");
+                if (ftrimmed && (ftrimmed.includes(trimmed) || trimmed.includes(ftrimmed))) {
+                  matchedName = fname;
+                  break;
+                }
+              }
+            }
+          }
+          state.geo.resolvedNameCache.set(areaName, matchedName);
+          return matchedName;
+        }
+
+        async function loadGeoData() {
+          try {
+            const [worldTopo, japanTopo, tsunamiGeo] = await Promise.all([
+              fetch(CDN_URLS.world).then((r) => r.json()),
+              fetch(CDN_URLS.japan).then((r) => r.json()),
+              fetch(CDN_URLS.tsunami).then((r) => r.json()),
+            ]);
+
+            const worldCountries = topojson.feature(worldTopo, worldTopo.objects.countries);
+            state.geo.surroundingFeatures = worldCountries.features.filter(
+              (f) => String(f.id) !== "392"
+            );
+
+            const japanObj = japanTopo.objects.japan;
+            state.geo.japanFeatures = topojson.feature(japanTopo, japanObj).features;
+
+            state.geo.tsunamiFeatures = tsunamiGeo.features || [];
+            state.geo.tsunamiByName = new Map();
+            state.geo.resolvedNameCache = new Map();
+            for (const f of state.geo.tsunamiFeatures) {
+              if (f.properties && f.properties.name) {
+                state.geo.tsunamiByName.set(f.properties.name, f);
+                state.geo.resolvedNameCache.set(f.properties.name, f.properties.name);
+              }
+            }
+
+            state.geo.loaded = true;
+            elMapLoading.classList.add("hidden");
+            buildMainMap();
+          } catch (err) {
+            console.error("地図データ読み込みエラー:", err);
+            elMapLoading.textContent = "地図データの読み込みに失敗しました。再読み込みしてください。";
+          }
+        }
+
+        // ============================================================
+        // 6. UI RENDERING (TOPBAR, SUMMARY, FILTERED CARDS, PAGINATION)
+        // ============================================================
+        function getFilteredAreas() {
+          const areas = state.bulletin.areas || [];
+          if (state.gradeFilter === "ALL") return areas;
+          return areas.filter((a) => a.grade === state.gradeFilter);
+        }
+
+        function renderAll() {
+          const b = state.bulletin;
+          const areas = Array.isArray(b.areas) ? b.areas : [];
+          const hasActiveAlerts = !b.cancelled && areas.length > 0;
+
+          elHeaderTimestamp.textContent = hasActiveAlerts ? b.mapTimestamp : "現在 発表なし";
+          elHeaderTimestamp.classList.toggle("is-active-alert", hasActiveAlerts);
+
+          const showNoTsunamiTelop = !hasActiveAlerts && !state.initialFetchPending;
+          elNoTsunamiTelop.classList.toggle("hidden", !showNoTsunamiTelop);
+
+          renderSummaryAndCounts(areas, hasActiveAlerts, b.mapTimestamp);
+          renderTable();
+          updateMainMapHighlights();
+        }
+
+        function renderSummaryAndCounts(areas, hasActiveAlerts, issueText) {
+          let majorCount = 0;
+          let warningCount = 0;
+          let watchCount = 0;
+          for (const a of areas) {
+            if (a.grade === "MajorWarning") majorCount++;
+            else if (a.grade === "Warning") warningCount++;
+            else watchCount++;
+          }
+
+          elCountAll.textContent = String(areas.length);
+          elCountMajor.textContent = String(majorCount);
+          elCountWarning.textContent = String(warningCount);
+          elCountWatch.textContent = String(watchCount);
+          elSummaryCount.textContent = `${areas.length}地域`;
+
+          elSummaryBanner.classList.remove("level-major", "level-warning", "level-watch");
+          if (!hasActiveAlerts) {
+            elSummaryBannerTitle.textContent = "現在 津波警報・注意報は発表されていません";
+            elSummaryBannerSub.textContent = "発表状況: 現在 発表なし";
+            return;
+          }
+
+          if (majorCount > 0) {
+            elSummaryBanner.classList.add("level-major");
+            elSummaryBannerTitle.textContent = "大津波警報が発表されています";
+          } else if (warningCount > 0) {
+            elSummaryBanner.classList.add("level-warning");
+            elSummaryBannerTitle.textContent = "津波警報が発表されています";
+          } else {
+            elSummaryBanner.classList.add("level-watch");
+            elSummaryBannerTitle.textContent = "津波注意報が発表されています";
+          }
+          elSummaryBannerSub.textContent = `発表時刻: ${issueText}`;
+        }
+
+        function renderTable() {
+          const allAreas = state.bulletin.areas || [];
+          const visibleAreas = getFilteredAreas();
+          const totalPages = Math.max(1, Math.ceil(visibleAreas.length / state.pageSize));
+          if (state.pageIndex >= totalPages) {
+            state.pageIndex = 0;
+          }
+
+          if (allAreas.length === 0) {
+            elCards.innerHTML = "";
+            elTableEmpty.classList.remove("hidden");
+            elTableEmptyTitle.textContent = "現在、津波警報・注意報は発表されていません";
+            elTableEmptySub.textContent =
+              state.mode === "live"
+                ? `気象庁発表 (${state.bulletin.mapTimestamp}) · リアルタイム監視中`
+                : `気象庁発表 (${state.bulletin.mapTimestamp})`;
+            document.getElementById("btn-back-to-demo").style.display =
+              state.mode === "demo" ? "none" : "inline-block";
+            elPaginationBar.classList.add("hidden");
+            return;
+          }
+
+          if (visibleAreas.length === 0) {
+            elCards.innerHTML = "";
+            elTableEmpty.classList.remove("hidden");
+            elTableEmptyTitle.textContent = `${GRADE_LABEL[state.gradeFilter] || "該当"} の発表地域はありません`;
+            elTableEmptySub.textContent = "上部の凡例タブから「すべて」を選択すると全地域を表示します。";
+            document.getElementById("btn-back-to-demo").style.display = "none";
+            elPaginationBar.classList.add("hidden");
+            return;
+          }
+
+          elTableEmpty.classList.add("hidden");
+          elPaginationBar.classList.toggle("hidden", totalPages <= 1);
+
+          const start = state.pageIndex * state.pageSize;
+          const pageItems = visibleAreas.slice(start, start + state.pageSize);
+
+          const cardsHtml = pageItems.map((item) => {
+            const gradeClass =
+              item.grade === "MajorWarning"
+                ? "grade-major"
+                : item.grade === "Warning"
+                  ? "grade-warning"
+                  : "grade-watch";
+            const swatchColor = GRADE_COLOR[item.grade] || GRADE_COLOR.Watch;
+            const gradeText = GRADE_LABEL[item.grade] || "津波注意報";
+            const arriving = isAreaArrivingNow(item, state.mode);
+            const displayTimeText =
+              arriving && item.timeText === "到達中と推測" ? "と推測" : item.timeText;
+            const arrivingBadgeHtml = arriving ? `<span class="badge-arriving">到達中</span>` : "";
+            const selectedClass = state.selectedAreaName === item.name ? "is-selected" : "";
+
+            return `
+              <article
+                class="tsunami-card ${selectedClass}"
+                role="listitem"
+                tabindex="0"
+                data-area-name="${escapeHtml(item.name)}"
+                title="${escapeHtml(item.name)}"
+              >
+                <div class="card-head">
+                  <div class="card-area-wrap">
+                    <span class="card-area-text">${escapeHtml(item.name)}</span>
+                  </div>
+                  <div class="card-grade-tag ${gradeClass}">
+                    <span class="swatch-rect" style="background-color: ${swatchColor}"></span>
+                    <span>${gradeText}</span>
+                  </div>
+                </div>
+                <div class="card-metrics">
+                  <div class="metric-block">
+                    <span class="metric-label">予想到達時刻</span>
+                    <div class="metric-value is-time">
+                      ${arrivingBadgeHtml}
+                      <span>${escapeHtml(displayTimeText)}</span>
+                    </div>
+                  </div>
+                  <div class="metric-block">
+                    <span class="metric-label">予想される高さ</span>
+                    <div class="metric-value">
+                      <span>${escapeHtml(item.heightText)}</span>
+                    </div>
+                  </div>
+                </div>
+              </article>
+            `;
+          });
+
+          elCards.innerHTML = cardsHtml.join("");
+          elPageIndicator.textContent = `${state.pageIndex + 1} / ${totalPages}`;
+          elBtnPrevPage.disabled = state.pageIndex === 0;
+          elBtnNextPage.disabled = state.pageIndex >= totalPages - 1;
+
+          requestAnimationFrame(() => fitAreaNames());
+        }
+
+        function fitAreaNames() {
+          const wraps = elCards.querySelectorAll(".card-area-wrap");
+          wraps.forEach((wrap) => {
+            const span = wrap.querySelector(".card-area-text");
+            if (!span) return;
+            span.style.fontSize = "";
+            span.style.transform = "";
+            const available = wrap.clientWidth - 4;
+            if (available <= 0) return;
+
+            const currentFs = parseFloat(window.getComputedStyle(span).fontSize) || 16;
+            const needed = span.scrollWidth;
+            if (needed > available) {
+              const ratio = available / needed;
+              const scaledFs = Math.max(12.5, Math.floor(currentFs * ratio * 10) / 10);
+              span.style.fontSize = `${scaledFs}px`;
+              if (span.scrollWidth > available) {
+                const narrowRatio = Math.max(0.75, available / span.scrollWidth);
+                span.style.transform = `scaleX(${narrowRatio.toFixed(3)})`;
+              }
+            }
+          });
+        }
+
+        function focusCardFromMap(areaName) {
+          if (!areaName) return;
+          state.selectedAreaName = areaName;
+          if (!state.panelOpen) {
+            toggleSidePanel(true);
+          }
+          // Reset filter if current filter excludes clicked area
+          const targetArea = (state.bulletin.areas || []).find((a) => a.name === areaName);
+          if (targetArea && state.gradeFilter !== "ALL" && targetArea.grade !== state.gradeFilter) {
+            setGradeFilter("ALL");
+          }
+          const visible = getFilteredAreas();
+          const idx = visible.findIndex((a) => a.name === areaName);
+          if (idx >= 0) {
+            state.pageIndex = Math.floor(idx / state.pageSize);
+          }
+          renderTable();
+          updateMainMapHighlights();
+        }
+
+        function escapeHtml(str) {
+          return String(str)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+        }
+
+        // ============================================================
+        // 6B. CUSTOM AUDIO & WEB SPEECH API (TTS) ENGINE
+        // ============================================================
+        function loadAudioSettingsFromStorage() {
+          try {
+            const raw = localStorage.getItem(AUDIO_STORAGE_KEY);
+            if (!raw) return;
+            const parsed = JSON.parse(raw);
+            if (typeof parsed.soundEnabled === "boolean") {
+              state.audioSettings.soundEnabled = parsed.soundEnabled;
+            }
+            if (typeof parsed.ttsEnabled === "boolean") {
+              state.audioSettings.ttsEnabled = parsed.ttsEnabled;
+            }
+            if (typeof parsed.volume === "number" && parsed.volume >= 0 && parsed.volume <= 1) {
+              state.audioSettings.volume = parsed.volume;
+            }
+            if (parsed.slots && typeof parsed.slots === "object") {
+              for (const key of ["warning", "watch", "cancel"]) {
+                const s = parsed.slots[key];
+                if (s && typeof s.name === "string" && typeof s.dataUrl === "string") {
+                  state.audioSettings.slots[key] = { name: s.name, dataUrl: s.dataUrl };
+                }
+              }
+            }
+          } catch (err) {
+            console.warn("Failed to load audio settings:", err);
+          }
+        }
+
+        function saveAudioSettingsToStorage() {
+          try {
+            localStorage.setItem(AUDIO_STORAGE_KEY, JSON.stringify(state.audioSettings));
+            hideAudioStorageError();
+            return true;
+          } catch (err) {
+            console.warn("localStorage save failed:", err);
+            const isQuota =
+              err &&
+              (err.name === "QuotaExceededError" ||
+                err.name === "NS_ERROR_DOM_QUOTA_REACHED" ||
+                err.code === 22);
+            showAudioStorageError(
+              isQuota
+                ? "保存容量の上限を超えました（ファイルサイズが大きすぎます）。より小さい音声ファイルを選択してください。"
+                : "音声設定の保存に失敗しました。"
+            );
+            return false;
+          }
+        }
+
+        function showAudioStorageError(msg) {
+          elAudioStorageError.textContent = msg;
+          elAudioStorageError.classList.remove("hidden");
+        }
+
+        function hideAudioStorageError() {
+          elAudioStorageError.textContent = "";
+          elAudioStorageError.classList.add("hidden");
+        }
+
+        function renderAudioSettingsUI() {
+          const { soundEnabled, ttsEnabled, volume, slots } = state.audioSettings;
+
+          elBtnSoundToggle.textContent = soundEnabled ? "音声: ON" : "音声: OFF";
+          elBtnSoundToggle.classList.toggle("is-muted", !soundEnabled);
+          elBtnSoundToggle.setAttribute("aria-pressed", String(soundEnabled));
+
+          const pct = Math.round(volume * 100);
+          elVolumeSlider.value = String(pct);
+          elVolumeVal.textContent = `${pct}%`;
+
+          elBtnTtsToggle.textContent = ttsEnabled ? "ON" : "OFF";
+          elBtnTtsToggle.classList.toggle("active", ttsEnabled);
+
+          for (const key of ["warning", "watch", "cancel"]) {
+            const slot = slots[key];
+            const elName = document.getElementById(`audio-name-${key}`);
+            const elTest = document.getElementById(`btn-audio-test-${key}`);
+            const elClear = document.getElementById(`btn-audio-clear-${key}`);
+            if (slot && slot.dataUrl) {
+              elName.textContent = slot.name;
+              elName.classList.add("has-file");
+              elTest.disabled = false;
+              elClear.disabled = false;
+            } else {
+              elName.textContent = "未登録";
+              elName.classList.remove("has-file");
+              elTest.disabled = true;
+              elClear.disabled = true;
+            }
+          }
+        }
+
+        function handleAudioFileUpload(slotKey, file) {
+          if (!file) return;
+          hideAudioStorageError();
+          const reader = new FileReader();
+          reader.onload = () => {
+            const dataUrl = reader.result;
+            if (typeof dataUrl !== "string") return;
+            const prev = state.audioSettings.slots[slotKey];
+            state.audioSettings.slots[slotKey] = {
+              name: file.name,
+              dataUrl,
+            };
+            const ok = saveAudioSettingsToStorage();
+            if (!ok) {
+              state.audioSettings.slots[slotKey] = prev;
+            }
+            renderAudioSettingsUI();
+          };
+          reader.onerror = () => {
+            showAudioStorageError("音声ファイルの読み込みに失敗しました。");
+          };
+          reader.readAsDataURL(file);
+        }
+
+        function stopAllAudio() {
+          state.playback.token += 1;
+          if (state.playback.currentAudio) {
+            try {
+              state.playback.currentAudio.onended = null;
+              state.playback.currentAudio.onerror = null;
+              state.playback.currentAudio.pause();
+              state.playback.currentAudio.currentTime = 0;
+            } catch (e) {
+              // ignore
+            }
+            state.playback.currentAudio = null;
+          }
+          if ("speechSynthesis" in window) {
+            try {
+              window.speechSynthesis.cancel();
+            } catch (e) {
+              // ignore
+            }
+          }
+        }
+
+        function getBulletinAudioSlot(bulletin) {
+          if (!bulletin || bulletin.cancelled || !bulletin.areas || bulletin.areas.length === 0) {
+            return "cancel";
+          }
+          const hasWarningOrMajor = bulletin.areas.some(
+            (a) => a.grade === "MajorWarning" || a.grade === "Warning"
+          );
+          return hasWarningOrMajor ? "warning" : "watch";
+        }
+
+        function buildTsunamiSpeechText(bulletin) {
+          if (!bulletin || bulletin.cancelled || !bulletin.areas || bulletin.areas.length === 0) {
+            return "気象庁から発表されていた津波警報、津波注意報はすべて解除されました。";
+          }
+
+          const byGrade = {
+            MajorWarning: [],
+            Warning: [],
+            Watch: [],
+          };
+          for (const a of bulletin.areas) {
+            if (byGrade[a.grade]) {
+              byGrade[a.grade].push(a.name);
+            }
+          }
+
+          const activeLabels = [];
+          if (byGrade.MajorWarning.length > 0) activeLabels.push("大津波警報");
+          if (byGrade.Warning.length > 0) activeLabels.push("津波警報");
+          if (byGrade.Watch.length > 0) activeLabels.push("津波注意報");
+
+          const parts = [`気象庁から${activeLabels.join("、")}が発表されました。`];
+
+          for (const key of ["MajorWarning", "Warning", "Watch"]) {
+            const list = byGrade[key];
+            if (list.length === 0) continue;
+            const limit = 8;
+            const headNames = list.slice(0, limit).join("、");
+            const suffix = list.length > limit ? `、など${list.length}地域` : "";
+            parts.push(`${GRADE_LABEL[key]}の対象地域は、${headNames}${suffix}です。`);
+          }
+
+          if (byGrade.MajorWarning.length > 0 || byGrade.Warning.length > 0) {
+            parts.push("沿岸部や川沿いにいる人は、ただちに高台や避難ビルなど安全な場所へ避難してください。");
+          }
+
+          return parts.join("");
+        }
+
+        function speakText(text, token) {
+          if (!("speechSynthesis" in window) || !text) return;
+          if (token !== state.playback.token) return;
+          try {
+            window.speechSynthesis.cancel();
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.lang = "ja-JP";
+            utter.volume = state.audioSettings.volume;
+            utter.rate = 1.05;
+            window.speechSynthesis.speak(utter);
+          } catch (err) {
+            console.warn("speechSynthesis error:", err);
+          }
+        }
+
+        function triggerBulletinAudio(bulletin) {
+          stopAllAudio();
+          if (!state.audioSettings.soundEnabled) return;
+
+          const token = state.playback.token;
+          const slotKey = getBulletinAudioSlot(bulletin);
+          const slotData = state.audioSettings.slots[slotKey];
+          const speechText = buildTsunamiSpeechText(bulletin);
+
+          const startTtsIfEnabled = () => {
+            if (token !== state.playback.token) return;
+            if (!state.audioSettings.soundEnabled || !state.audioSettings.ttsEnabled) return;
+            speakText(speechText, token);
+          };
+
+          if (slotData && slotData.dataUrl) {
+            const audio = new Audio(slotData.dataUrl);
+            audio.volume = state.audioSettings.volume;
+            state.playback.currentAudio = audio;
+
+            audio.onended = () => {
+              if (state.playback.currentAudio === audio) {
+                state.playback.currentAudio = null;
+              }
+              startTtsIfEnabled();
+            };
+
+            audio.onerror = () => {
+              if (state.playback.currentAudio === audio) {
+                state.playback.currentAudio = null;
+              }
+              startTtsIfEnabled();
+            };
+
+            const playPromise = audio.play();
+            if (playPromise && typeof playPromise.catch === "function") {
+              playPromise.catch((err) => {
+                console.warn("Audio autoplay blocked or failed:", err);
+                if (state.playback.currentAudio === audio) {
+                  state.playback.currentAudio = null;
+                }
+                startTtsIfEnabled();
+              });
+            }
+          } else {
+            startTtsIfEnabled();
+          }
+        }
+
+        function testPlayAudioSlot(slotKey) {
+          const slotData = state.audioSettings.slots[slotKey];
+          if (!slotData || !slotData.dataUrl) return;
+          stopAllAudio();
+          const audio = new Audio(slotData.dataUrl);
+          audio.volume = state.audioSettings.volume;
+          state.playback.currentAudio = audio;
+          audio.onended = () => {
+            if (state.playback.currentAudio === audio) {
+              state.playback.currentAudio = null;
+            }
+          };
+          audio.onerror = () => {
+            if (state.playback.currentAudio === audio) {
+              state.playback.currentAudio = null;
+            }
+          };
+          const p = audio.play();
+          if (p && typeof p.catch === "function") {
+            p.catch((err) => console.warn("Test playback failed:", err));
+          }
+        }
+
+        // ============================================================
+        // 7. NAVIGATION, WEBSOCKET & 2-STAGE PUSH PROCESSING
+        // ============================================================
+        function toggleSidePanel(forceOpen) {
+          const next = typeof forceOpen === "boolean" ? forceOpen : !state.panelOpen;
+          state.panelOpen = next;
+          elAppShell.classList.toggle("panel-collapsed", !next);
+          elBtnTogglePanel.classList.toggle("is-active", next);
+          elBtnTogglePanel.setAttribute("aria-expanded", String(next));
+          setTimeout(() => {
+            if (state.geo.loaded) {
+              buildMainMap();
+            }
+            if (next) {
+              fitAreaNames();
+            }
+          }, 220);
+        }
+
+        function setGradeFilter(gradeKey) {
+          state.gradeFilter = gradeKey || "ALL";
+          state.pageIndex = 0;
+          elFilterTabs.forEach((btn) => {
+            const active = btn.getAttribute("data-grade-filter") === state.gradeFilter;
+            btn.classList.toggle("active", active);
+            btn.setAttribute("aria-selected", String(active));
+          });
+          renderTable();
+          updateMainMapHighlights();
+        }
+
+        function setWsStatus(status, labelText) {
+          state.ws.status = status;
+          if (!elWsStatusBadge || !elWsStatusText) return;
+          elWsStatusBadge.classList.remove(
+            "is-connected",
+            "is-connecting",
+            "is-reconnecting",
+            "is-standby"
+          );
+          elWsStatusBadge.classList.add(`is-${status}`);
+          elWsStatusText.textContent = labelText;
+          // Show badge ONLY when connection anomaly / reconnection occurs
+          const hasConnectionIssue = status === "reconnecting";
+          elWsStatusBadge.classList.toggle("hidden", !hasConnectionIssue);
+        }
+
+        function clearWsTimers() {
+          if (state.ws.reconnectTimer) {
+            clearTimeout(state.ws.reconnectTimer);
+            state.ws.reconnectTimer = null;
+          }
+          if (state.ws.countdownTimer) {
+            clearInterval(state.ws.countdownTimer);
+            state.ws.countdownTimer = null;
+          }
+        }
+
+        function disconnectTsunamiWebSocket(statusLabel) {
+          clearWsTimers();
+          const sock = state.ws.socket;
+          state.ws.socket = null;
+          if (sock) {
+            sock.onopen = null;
+            sock.onmessage = null;
+            sock.onerror = null;
+            sock.onclose = null;
+            try {
+              sock.close();
+            } catch (e) {
+              // ignore
+            }
+          }
+          if (statusLabel) {
+            setWsStatus("standby", statusLabel);
+          }
+        }
+
+        function scheduleWsReconnect() {
+          if (state.mode !== "live") return;
+          clearWsTimers();
+          const attempt = state.ws.reconnectAttempt;
+          state.ws.reconnectAttempt += 1;
+
+          const baseDelay = Math.min(30000, 1000 * Math.pow(2, attempt));
+          const delay = baseDelay + Math.floor(Math.random() * 300);
+          let remainingSec = Math.max(1, Math.ceil(delay / 1000));
+
+          setWsStatus("reconnecting", `再接続待機中 (${remainingSec}秒後)`);
+          state.ws.countdownTimer = setInterval(() => {
+            remainingSec = Math.max(0, remainingSec - 1);
+            if (remainingSec > 0 && state.ws.status === "reconnecting") {
+              elWsStatusText.textContent = `再接続待機中 (${remainingSec}秒後)`;
+            }
+          }, 1000);
+
+          state.ws.reconnectTimer = setTimeout(() => {
+            clearWsTimers();
+            if (state.mode === "live") {
+              connectTsunamiWebSocket({ isReconnect: true });
+            }
+          }, delay);
+        }
+
+        function connectTsunamiWebSocket(options = {}) {
+          if (state.mode !== "live") return;
+          if (
+            state.ws.socket &&
+            (state.ws.socket.readyState === WebSocket.OPEN ||
+              state.ws.socket.readyState === WebSocket.CONNECTING)
+          ) {
+            return;
+          }
+
+          clearWsTimers();
+          setWsStatus(
+            options.isReconnect ? "reconnecting" : "connecting",
+            options.isReconnect ? "WebSocket 再接続中..." : "WebSocket 接続試行中..."
+          );
+
+          try {
+            const ws = new WebSocket(P2P_WS_URL);
+            state.ws.socket = ws;
+
+            ws.onopen = () => {
+              if (state.ws.socket !== ws || state.mode !== "live") {
+                try {
+                  ws.close();
+                } catch (e) {
+                  // ignore
+                }
+                return;
+              }
+              state.ws.reconnectAttempt = 0;
+              setWsStatus("connected", "WebSocket 接続中");
+              if (options.isReconnect) {
+                fetchLiveTsunami({ isReconnectCatchup: true });
+              }
+            };
+
+            ws.onmessage = (event) => {
+              if (state.mode !== "live") return;
+              let payload;
+              try {
+                payload = JSON.parse(event.data);
+              } catch (err) {
+                return;
+              }
+              if (payload && Number(payload.code) === 552) {
+                processTsunamiPushTwoStage(payload);
+              }
+            };
+
+            ws.onerror = () => {
+              // Handled in onclose
+            };
+
+            ws.onclose = () => {
+              if (state.ws.socket === ws) {
+                state.ws.socket = null;
+              }
+              if (state.mode === "live") {
+                scheduleWsReconnect();
+              }
+            };
+          } catch (err) {
+            console.warn("WebSocket initialization failed:", err);
+            scheduleWsReconnect();
+          }
+        }
+
+        // Ultra-fast 2-Stage Rendering Pipeline for WebSocket code: 552 push
+        function processTsunamiPushTwoStage(rawRecord) {
+          if (!rawRecord) return;
+          const bulletinKey = computeTsunamiBulletinKey(rawRecord);
+          const contentSig = computeTsunamiContentSig(rawRecord);
+
+          // Stage 1 entry guard: prevent duplicate alerts/audio on WS + REST catchup race
+          if (
+            state.lastLiveKey === bulletinKey ||
+            (state.lastLiveSig && state.lastLiveSig === contentSig)
+          ) {
+            return;
+          }
+
+          const prevKey = state.lastLiveKey;
+          state.lastLiveKey = bulletinKey;
+          state.lastLiveSig = contentSig;
+          state.initialFetchPending = false;
+          state.selectedAreaName = null;
+
+          const rawAreas = Array.isArray(rawRecord.areas) ? rawRecord.areas : [];
+          const isCancelled = Boolean(rawRecord.cancelled) || rawAreas.length === 0;
+          const shouldPlayAudio =
+            (prevKey !== null && prevKey !== bulletinKey) ||
+            (prevKey === null && !isCancelled && rawAreas.length > 0);
+
+          // STAGE 1 (< 10ms synchronous): Fast map coloring + alert panel open + audio/TTS
+          const stage1Areas = new Array(rawAreas.length);
+          for (let i = 0; i < rawAreas.length; i++) {
+            const a = rawAreas[i];
+            stage1Areas[i] = {
+              name: a.name,
+              grade: normalizeP2PGrade(a.grade),
+            };
+          }
+
+          const stage1Bulletin = {
+            mode: "live",
+            bulletinKey,
+            mapTimestamp: isCancelled ? "現在 発表なし" : "速報受信・詳細解析中...",
+            tableTimestamp: isCancelled ? "現在 発表なし" : "速報受信・詳細解析中...",
+            cancelled: isCancelled,
+            areas: stage1Areas,
+          };
+
+          state.bulletin = stage1Bulletin;
+          elHeaderTimestamp.textContent = stage1Bulletin.mapTimestamp;
+          elHeaderTimestamp.classList.toggle("is-active-alert", !isCancelled);
+          elNoTsunamiTelop.classList.toggle("hidden", !isCancelled);
+
+          if (!isCancelled && !state.panelOpen) {
+            toggleSidePanel(true);
+          }
+
+          updateMainMapHighlights(stage1Areas);
+
+          if (shouldPlayAudio) {
+            triggerBulletinAudio(stage1Bulletin);
+          }
+
+          // STAGE 2 (next task tick): Parse arrivalTime & maxHeight, sort by priority, render cards
+          setTimeout(() => {
+            if (state.mode !== "live" || state.lastLiveKey !== bulletinKey) return;
+
+            const fullBulletin = parseP2PBulletin([rawRecord]);
+            state.bulletin = fullBulletin;
+            state.pageIndex = 0;
+            state.gradeFilter = "ALL";
+            elFilterTabs.forEach((btn) => {
+              const active = btn.getAttribute("data-grade-filter") === "ALL";
+              btn.classList.toggle("active", active);
+              btn.setAttribute("aria-selected", String(active));
+            });
+
+            const nowStr = new Date().toLocaleTimeString("ja-JP", {
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+            });
+            elApiStatus.textContent = fullBulletin.cancelled
+              ? `WS受信 (${nowStr}): 発表なし / 解除`
+              : `WS即時受信 (${nowStr}): ${fullBulletin.areas.length}地域`;
+
+            renderAll();
+          }, 0);
+        }
+
+        function setMode(mode) {
+          stopAllAudio();
+          state.mode = mode;
+          state.pageIndex = 0;
+          state.selectedAreaName = null;
+          setGradeFilter("ALL");
+          elOptDemo.classList.toggle("active", mode === "demo");
+          elOptLive.classList.toggle("active", mode === "live");
+          elOptXml.classList.toggle("active", mode === "xml");
+          elBtnRefreshApi.style.display = mode === "live" ? "block" : "none";
+
+          if (mode === "demo") {
+            disconnectTsunamiWebSocket("WebSocket 待機 (デモ中)");
+            state.initialFetchPending = false;
+            state.bulletin = DEMO_BULLETIN;
+            elApiStatus.textContent = "現在: デモデータを表示中";
+            renderAll();
+          } else if (mode === "xml") {
+            disconnectTsunamiWebSocket("WebSocket 待機 (XML訓練中)");
+            state.initialFetchPending = false;
+            applyActiveXmlBulletin();
+          } else {
+            state.lastLiveKey = null;
+            state.lastLiveSig = null;
+            state.bulletin = EMPTY_LIVE_BULLETIN;
+            renderAll();
+            fetchLiveTsunami({ isInitial: true });
+            connectTsunamiWebSocket({ isReconnect: false });
+          }
+        }
+
+        function applyActiveXmlBulletin() {
+          if (state.xmlBulletins.length === 0) return;
+          if (state.xmlIndex < 0 || state.xmlIndex >= state.xmlBulletins.length) {
+            state.xmlIndex = 0;
+          }
+          const current = state.xmlBulletins[state.xmlIndex];
+          state.pageIndex = 0;
+          state.selectedAreaName = null;
+          state.bulletin = current;
+          elApiStatus.textContent = current.cancelled
+            ? `XML表示 (${current.fileName}): 解除 / 発表なし`
+            : `XML表示 (${current.fileName}): ${current.areas.length}地域`;
+          renderXmlPanelControls();
+          renderAll();
+          triggerBulletinAudio(current);
+        }
+
+        function renderXmlPanelControls() {
+          const count = state.xmlBulletins.length;
+          if (count === 0) {
+            elOptXml.style.display = "none";
+            elXmlNavRow.classList.add("hidden");
+            elXmlFileList.classList.add("hidden");
+            return;
+          }
+
+          elOptXml.style.display = "flex";
+          elOptXmlDesc.textContent = `${count}件のXML電文を読込済み`;
+
+          if (count > 1) {
+            elXmlNavRow.classList.remove("hidden");
+            elXmlNavIndicator.textContent = `${state.xmlIndex + 1} / ${count}`;
+            elBtnXmlPrev.disabled = state.xmlIndex === 0;
+            elBtnXmlNext.disabled = state.xmlIndex >= count - 1;
+          } else {
+            elXmlNavRow.classList.add("hidden");
+          }
+
+          elXmlFileList.classList.remove("hidden");
+          elXmlFileList.innerHTML = state.xmlBulletins
+            .map((b, idx) => {
+              const activeClass = idx === state.xmlIndex && state.mode === "xml" ? "active" : "";
+              const statusLabel = b.cancelled ? "発表なし/解除" : `${b.areas.length}地域`;
+              return `
+                <button type="button" class="xml-file-item ${activeClass}" data-xml-idx="${idx}">
+                  <span class="xml-file-name">${escapeHtml(b.fileName)}</span>
+                  <span class="xml-file-meta">${escapeHtml(b.mapTimestamp)} · ${statusLabel}</span>
+                </button>
+              `;
+            })
+            .join("");
+        }
+
+        async function handleXmlFiles(fileList) {
+          const files = Array.from(fileList || []);
+          if (files.length === 0) return;
+
+          const parsedList = [];
+          const errors = [];
+
+          for (const file of files) {
+            try {
+              const text = await file.text();
+              const bulletin = parseJmaXmlTsunami(text, file.name);
+              parsedList.push(bulletin);
+            } catch (err) {
+              console.warn("XML parse error:", file.name, err);
+              errors.push(file.name);
+            }
+          }
+
+          if (parsedList.length === 0) {
+            elApiStatus.textContent = `XML読込エラー: 解析できる電文がありませんでした`;
+            return;
+          }
+
+          parsedList.sort((a, b) => {
+            if (a.reportDateMs !== b.reportDateMs) return a.reportDateMs - b.reportDateMs;
+            return a.fileName.localeCompare(b.fileName, "ja");
+          });
+
+          state.xmlBulletins = parsedList;
+          state.xmlIndex = 0;
+          setMode("xml");
+
+          if (errors.length > 0) {
+            elApiStatus.textContent += ` (一部エラー: ${errors.length}件)`;
+          }
+        }
+
+        async function fetchLiveTsunami(options = {}) {
+          if (!options.isReconnectCatchup) {
+            elApiStatus.textContent = "P2P地震情報 初期状態を取得中...";
+          }
+          try {
+            const res = await fetch(P2P_API_URL);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            if (state.mode !== "live") return;
+            state.initialFetchPending = false;
+
+            if (!Array.isArray(data) || data.length === 0) {
+              state.bulletin = EMPTY_LIVE_BULLETIN;
+              renderAll();
+              return;
+            }
+
+            const latest = data[0];
+            const nextKey = computeTsunamiBulletinKey(latest);
+            const nextSig = computeTsunamiContentSig(latest);
+            if (
+              state.lastLiveKey === nextKey ||
+              (state.lastLiveSig && state.lastLiveSig === nextSig)
+            ) {
+              if (!options.isReconnectCatchup) {
+                const nowStr = new Date().toLocaleTimeString("ja-JP", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  second: "2-digit",
+                });
+                elApiStatus.textContent = state.bulletin.cancelled
+                  ? `確認済 (${nowStr}): 発表なし / 解除`
+                  : `確認済 (${nowStr}): ${state.bulletin.areas.length}地域`;
+              }
+              return;
+            }
+
+            processTsunamiPushTwoStage(latest);
+          } catch (err) {
+            console.warn("P2P initial REST fetch failed:", err);
+            if (state.mode !== "live") return;
+            state.initialFetchPending = false;
+            if (!state.bulletin || state.bulletin.mode !== "live") {
+              state.bulletin = EMPTY_LIVE_BULLETIN;
+            }
+            elApiStatus.textContent = "初期状態取得エラー（WebSocket待機中）";
+            renderAll();
+          }
+        }
+
+        function toggleAutoPage() {
+          state.autoPage = !state.autoPage;
+          elBtnAutoPage.textContent = state.autoPage ? "自動送り: ON" : "自動送り: OFF";
+          elBtnAutoPage.classList.toggle("active-auto", state.autoPage);
+
+          if (state.autoPageTimer) {
+            clearInterval(state.autoPageTimer);
+            state.autoPageTimer = null;
+          }
+
+          if (state.autoPage) {
+            state.autoPageTimer = setInterval(() => {
+              const totalPages = Math.max(
+                1,
+                Math.ceil(getFilteredAreas().length / state.pageSize)
+              );
+              if (totalPages > 1) {
+                state.pageIndex = (state.pageIndex + 1) % totalPages;
+                renderTable();
+              }
+            }, 6000);
+          }
+        }
+
+        // ============================================================
+        // 8. EVENT LISTENERS & INITIAL BOOT
+        // ============================================================
+        elBtnTogglePanel.addEventListener("click", () => toggleSidePanel());
+
+        elFilterTabs.forEach((btn) => {
+          btn.addEventListener("click", () => {
+            setGradeFilter(btn.getAttribute("data-grade-filter"));
+          });
+        });
+
+        elCards.addEventListener("click", (e) => {
+          const card = e.target.closest(".tsunami-card");
+          if (!card) return;
+          const areaName = card.getAttribute("data-area-name");
+          state.selectedAreaName = state.selectedAreaName === areaName ? null : areaName;
+          renderTable();
+          updateMainMapHighlights();
+        });
+
+        elCards.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            const card = e.target.closest(".tsunami-card");
+            if (!card) return;
+            e.preventDefault();
+            const areaName = card.getAttribute("data-area-name");
+            state.selectedAreaName = state.selectedAreaName === areaName ? null : areaName;
+            renderTable();
+            updateMainMapHighlights();
+          }
+        });
+
+        elBtnPrevPage.addEventListener("click", () => {
+          if (state.pageIndex > 0) {
+            state.pageIndex--;
+            renderTable();
+          }
+        });
+
+        elBtnNextPage.addEventListener("click", () => {
+          const totalPages = Math.max(1, Math.ceil(getFilteredAreas().length / state.pageSize));
+          if (state.pageIndex < totalPages - 1) {
+            state.pageIndex++;
+            renderTable();
+          }
+        });
+
+        elBtnAutoPage.addEventListener("click", toggleAutoPage);
+
+        document.getElementById("btn-zoom-in").addEventListener("click", () => {
+          if (mainSvg && mainZoomBehavior) {
+            mainSvg.transition().duration(180).call(mainZoomBehavior.scaleBy, 1.35);
+          }
+        });
+
+        document.getElementById("btn-zoom-out").addEventListener("click", () => {
+          if (mainSvg && mainZoomBehavior) {
+            mainSvg.transition().duration(180).call(mainZoomBehavior.scaleBy, 0.74);
+          }
+        });
+
+        document.getElementById("btn-zoom-reset").addEventListener("click", () => {
+          if (mainSvg && mainZoomBehavior) {
+            mainSvg.transition().duration(300).call(mainZoomBehavior.transform, d3.zoomIdentity);
+          }
+        });
+
+        elBtnGear.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const isOpen = elSettingsPanel.classList.toggle("open");
+          elBtnGear.setAttribute("aria-expanded", String(isOpen));
+        });
+
+        elSettingsPanel.addEventListener("click", (e) => {
+          e.stopPropagation();
+        });
+
+        document.addEventListener("click", (e) => {
+          if (!elSettingsPanel.contains(e.target) && !elBtnGear.contains(e.target)) {
+            elSettingsPanel.classList.remove("open");
+            elBtnGear.setAttribute("aria-expanded", "false");
+          }
+        });
+
+        elOptDemo.addEventListener("click", () => {
+          setMode("demo");
+          renderXmlPanelControls();
+          elSettingsPanel.classList.remove("open");
+        });
+
+        elOptLive.addEventListener("click", () => {
+          setMode("live");
+          renderXmlPanelControls();
+          elSettingsPanel.classList.remove("open");
+        });
+
+        elOptXml.addEventListener("click", () => {
+          if (state.xmlBulletins.length > 0) {
+            setMode("xml");
+          }
+        });
+
+        elBtnXmlSelect.addEventListener("click", () => {
+          elXmlFileInput.value = "";
+          elXmlFileInput.click();
+        });
+
+        elXmlFileInput.addEventListener("change", (e) => {
+          handleXmlFiles(e.target.files);
+        });
+
+        elXmlDropZone.addEventListener("dragover", (e) => {
+          e.preventDefault();
+          elXmlDropZone.classList.add("dragover");
+        });
+
+        elXmlDropZone.addEventListener("dragleave", () => {
+          elXmlDropZone.classList.remove("dragover");
+        });
+
+        elXmlDropZone.addEventListener("drop", (e) => {
+          e.preventDefault();
+          elXmlDropZone.classList.remove("dragover");
+          if (e.dataTransfer && e.dataTransfer.files) {
+            handleXmlFiles(e.dataTransfer.files);
+          }
+        });
+
+        elBtnXmlPrev.addEventListener("click", () => {
+          if (state.xmlIndex > 0) {
+            state.xmlIndex--;
+            setMode("xml");
+          }
+        });
+
+        elBtnXmlNext.addEventListener("click", () => {
+          if (state.xmlIndex < state.xmlBulletins.length - 1) {
+            state.xmlIndex++;
+            setMode("xml");
+          }
+        });
+
+        elXmlFileList.addEventListener("click", (e) => {
+          const btn = e.target.closest("[data-xml-idx]");
+          if (!btn) return;
+          const idx = Number(btn.getAttribute("data-xml-idx"));
+          if (!Number.isNaN(idx) && idx >= 0 && idx < state.xmlBulletins.length) {
+            state.xmlIndex = idx;
+            setMode("xml");
+          }
+        });
+
+        elBtnRefreshApi.addEventListener("click", () => fetchLiveTsunami({ isManual: true }));
+
+        elBtnSoundToggle.addEventListener("click", () => {
+          state.audioSettings.soundEnabled = !state.audioSettings.soundEnabled;
+          if (!state.audioSettings.soundEnabled) {
+            stopAllAudio();
+          }
+          saveAudioSettingsToStorage();
+          renderAudioSettingsUI();
+        });
+
+        elVolumeSlider.addEventListener("input", (e) => {
+          const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+          state.audioSettings.volume = val / 100;
+          elVolumeVal.textContent = `${val}%`;
+          if (state.playback.currentAudio) {
+            state.playback.currentAudio.volume = state.audioSettings.volume;
+          }
+          saveAudioSettingsToStorage();
+        });
+
+        elBtnTtsToggle.addEventListener("click", () => {
+          state.audioSettings.ttsEnabled = !state.audioSettings.ttsEnabled;
+          if (!state.audioSettings.ttsEnabled && "speechSynthesis" in window) {
+            try {
+              window.speechSynthesis.cancel();
+            } catch (e) {
+              // ignore
+            }
+          }
+          saveAudioSettingsToStorage();
+          renderAudioSettingsUI();
+        });
+
+        for (const key of ["warning", "watch", "cancel"]) {
+          const inputEl = document.getElementById(`audio-input-${key}`);
+          const pickBtn = document.querySelector(`[data-audio-pick="${key}"]`);
+          const testBtn = document.getElementById(`btn-audio-test-${key}`);
+          const clearBtn = document.getElementById(`btn-audio-clear-${key}`);
+
+          pickBtn.addEventListener("click", () => {
+            inputEl.value = "";
+            inputEl.click();
+          });
+
+          inputEl.addEventListener("change", (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (file) {
+              handleAudioFileUpload(key, file);
+            }
+          });
+
+          testBtn.addEventListener("click", () => {
+            testPlayAudioSlot(key);
+          });
+
+          clearBtn.addEventListener("click", () => {
+            hideAudioStorageError();
+            state.audioSettings.slots[key] = null;
+            saveAudioSettingsToStorage();
+            renderAudioSettingsUI();
+          });
+        }
+
+        document.getElementById("btn-back-to-demo").addEventListener("click", () => {
+          setMode("demo");
+        });
+
+        elBtnResetZoom.addEventListener("click", () => {
+          if (mainSvg && mainZoomBehavior) {
+            mainSvg.transition().duration(300).call(mainZoomBehavior.transform, d3.zoomIdentity);
+          }
+          elSettingsPanel.classList.remove("open");
+        });
+
+        let resizeTimer = null;
+        window.addEventListener("resize", () => {
+          clearTimeout(resizeTimer);
+          resizeTimer = setTimeout(() => {
+            fitAreaNames();
+            if (state.geo.loaded) {
+              buildMainMap();
+            }
+          }, 150);
+        });
+
+        function updateLiveClock() {
+          const now = new Date();
+          const hh = String(now.getHours()).padStart(2, "0");
+          const mm = String(now.getMinutes()).padStart(2, "0");
+          const ss = String(now.getSeconds()).padStart(2, "0");
+          if (elLiveClockTime) {
+            elLiveClockTime.textContent = `${hh}:${mm}:${ss}`;
+          }
+        }
+
+        updateLiveClock();
+        setInterval(updateLiveClock, 1000);
+        setInterval(() => {
+          if (
+            state.mode !== "demo" &&
+            !state.bulletin.cancelled &&
+            Array.isArray(state.bulletin.areas) &&
+            state.bulletin.areas.length > 0
+          ) {
+            state.bulletin.areas = sortAreasByPriority(state.bulletin.areas, state.mode);
+            renderTable();
+          }
+        }, 10000);
+
+        window.addEventListener("online", () => {
+          if (state.mode === "live" && (!state.ws.socket || state.ws.socket.readyState !== WebSocket.OPEN)) {
+            state.ws.reconnectAttempt = 0;
+            connectTsunamiWebSocket({ isReconnect: true });
+          }
+        });
+
+        document.addEventListener("visibilitychange", () => {
+          if (
+            document.visibilityState === "visible" &&
+            state.mode === "live" &&
+            (!state.ws.socket || state.ws.socket.readyState !== WebSocket.OPEN)
+          ) {
+            state.ws.reconnectAttempt = 0;
+            connectTsunamiWebSocket({ isReconnect: true });
+          }
+        });
+
+        // Initial Boot
+        loadAudioSettingsFromStorage();
+        renderAudioSettingsUI();
+        setMode("live");
+        loadGeoData();
+      })();
+    </script>
+  </body>
+</html>

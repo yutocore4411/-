@@ -1,0 +1,6 @@
+{
+  "name": "津波情報・予想到達時刻ビューア",
+  "description": "TV報道画面を忠実に再現した津波情報地図・予想到達時刻テーブルWebアプリ（デモモード・P2P地震情報API連携対応）",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
