@@ -3,61 +3,55 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>津波情報・予想到達時刻ビューア</title>
+    <title>津波情報モニター</title>
     <meta
       name="description"
-      content="リアルタイムWebSocket・気象庁防災情報XML対応の津波到達予測地図・一覧ビューア"
+      content="気象庁発表の津波警報・注意報、予想到達時刻、予想される高さを表示します。"
     />
-    <meta property="og:title" content="津波情報・予想到達時刻ビューア" />
+    <meta property="og:title" content="津波情報モニター" />
     <meta
       property="og:description"
-      content="リアルタイムWebSocket・気象庁防災情報XML対応の津波到達予測地図・一覧ビューア"
+      content="気象庁発表の津波警報・注意報、予想到達時刻、予想される高さを表示します。"
     />
     <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=BIZ+UDGothic:wght@400;700&family=BIZ+UDPGothic:wght@400;700&family=Noto+Sans+JP:wght@400;500;700&display=swap"
-      rel="stylesheet"
-    />
+    <meta name="theme-color" content="#17365d" />
+    <meta name="color-scheme" content="light" />
     <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
     <style>
       :root {
-        /* Sober Practical Disaster-Tool Slate Palette */
-        --bg-canvas: #0b111b;
-        --bg-ocean: #0e1622;
-        --bg-surface: #131b28;
-        --bg-surface-elevated: #182232;
-        --bg-surface-hover: #1e2a3d;
-        --border-hairline: rgba(148, 163, 184, 0.2);
-        --border-strong: rgba(148, 163, 184, 0.36);
+        --bg-canvas: #e8edf2;
+        --bg-ocean: #d7e7f0;
+        --bg-surface: #ffffff;
+        --bg-surface-elevated: #ffffff;
+        --bg-surface-hover: #f3f7fb;
+        --border-hairline: #cbd5e1;
+        --border-strong: #9fb3c8;
 
-        --land-surrounding: #1c2432;
-        --land-japan: #293342;
-        --pref-border: #475569;
+        --land-surrounding: #d9dee3;
+        --land-japan: #f8f8f3;
+        --pref-border: #8fa0ae;
 
-        --text-primary: #f1f5f9;
-        --text-secondary: #94a3b8;
-        --text-muted: #64748b;
+        --text-primary: #1f2933;
+        --text-secondary: #52606d;
+        --text-muted: #7b8794;
 
-        /* Tsunami Severity Signals */
+        /* 気象庁の警報・注意報の色分け */
         --color-major: #c026d3;
-        --color-major-soft: rgba(192, 38, 211, 0.14);
+        --color-major-soft: #fae8ff;
         --color-warning: #ef4444;
-        --color-warning-soft: rgba(239, 68, 68, 0.14);
+        --color-warning-soft: #fff1f0;
         --color-watch: #eab308;
-        --color-watch-soft: rgba(234, 179, 8, 0.14);
+        --color-watch-soft: #fff8db;
 
-        --accent-action: #4f86c6;
-        --radius-panel: 8px;
-        --radius-card: 6px;
-        --radius-control: 5px;
-        --font-sans: "BIZ UDPGothic", "Noto Sans JP", "Hiragino Kaku Gothic ProN", "Hiragino Sans",
-          "Yu Gothic UI", "Yu Gothic", "Meiryo", system-ui, -apple-system, sans-serif;
-        --font-num: "BIZ UDGothic", "BIZ UDPGothic", "Noto Sans JP", "Yu Gothic UI",
-          "Hiragino Kaku Gothic ProN", sans-serif;
+        --accent-action: #245b8f;
+        --radius-panel: 4px;
+        --radius-card: 3px;
+        --radius-control: 3px;
+        --font-sans: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Yu Gothic",
+          "Meiryo", sans-serif;
+        --font-num: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Yu Gothic",
+          "Meiryo", sans-serif;
       }
 
       * {
@@ -78,7 +72,7 @@
         user-select: none;
       }
 
-      .app-shell {
+      .page {
         display: flex;
         flex-direction: column;
         width: 100vw;
@@ -87,15 +81,14 @@
         overflow: hidden;
       }
 
-      /* ========================
-         TOP BAR (Clean 3-Zone Header)
-         ======================== */
-      .topbar {
+      /* 見出し */
+      .page-header {
         flex-shrink: 0;
-        height: 56px;
-        padding: 0 20px;
-        background-color: var(--bg-surface);
-        border-bottom: 1px solid var(--border-hairline);
+        height: 54px;
+        padding: 0 18px;
+        background-color: #17365d;
+        color: #ffffff;
+        border-bottom: 3px solid #0d2742;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -104,24 +97,24 @@
         z-index: 40;
       }
 
-      .topbar-brand {
+      .header-heading {
         display: flex;
         align-items: baseline;
         gap: 14px;
         min-width: 0;
       }
 
-      .brand-title {
-        font-size: 16px;
+      .page-title {
+        font-size: 17px;
         font-weight: 700;
-        letter-spacing: 0.03em;
-        color: var(--text-primary);
+        letter-spacing: 0;
+        color: #ffffff;
         white-space: nowrap;
         flex-shrink: 0;
       }
 
       .header-meta-divider {
-        color: var(--text-muted);
+        color: rgba(255, 255, 255, 0.55);
         font-size: 13px;
         flex-shrink: 0;
       }
@@ -130,7 +123,7 @@
         font-family: var(--font-num);
         font-size: 13px;
         font-weight: 700;
-        color: var(--text-secondary);
+        color: #dbe7f3;
         font-variant-numeric: tabular-nums;
         font-feature-settings: "tnum" 1;
         white-space: nowrap;
@@ -139,10 +132,10 @@
       }
 
       .header-issue-time.is-active-alert {
-        color: #fca5a5;
+        color: #ffd7d7;
       }
 
-      .topbar-actions {
+      .header-actions {
         display: flex;
         align-items: center;
         gap: 10px;
@@ -156,7 +149,7 @@
         padding: 0 8px;
         font-size: 12px;
         font-weight: 500;
-        color: var(--text-secondary);
+        color: #dbe7f3;
         white-space: nowrap;
       }
 
@@ -164,52 +157,52 @@
         font-family: var(--font-num);
         font-size: 14px;
         font-weight: 700;
-        color: var(--text-primary);
+        color: #ffffff;
         font-variant-numeric: tabular-nums;
         font-feature-settings: "tnum" 1;
-        letter-spacing: 0.04em;
+        letter-spacing: 0;
       }
 
-      .btn-topbar {
+      .header-button {
         height: 36px;
         padding: 0 14px;
         border-radius: var(--radius-control);
-        border: 1px solid var(--border-hairline);
-        background-color: var(--bg-surface-elevated);
-        color: var(--text-primary);
+        border: 1px solid rgba(255, 255, 255, 0.45);
+        background-color: #214a73;
+        color: #ffffff;
         font-family: inherit;
         font-size: 12.5px;
         font-weight: 700;
-        letter-spacing: 0.02em;
+        letter-spacing: 0;
         display: inline-flex;
         align-items: center;
         gap: 7px;
         cursor: pointer;
         white-space: nowrap;
         flex-shrink: 0;
-        transition: background-color 0.15s cubic-bezier(0.16, 1, 0.3, 1),
-          border-color 0.15s cubic-bezier(0.16, 1, 0.3, 1);
+        transition: background-color 0.15s ease,
+          border-color 0.15s ease;
       }
 
-      .btn-topbar:hover {
-        background-color: var(--bg-surface-hover);
-        border-color: var(--border-strong);
+      .header-button:hover {
+        background-color: #2a5a88;
+        border-color: rgba(255, 255, 255, 0.7);
       }
 
-      .btn-topbar:focus-visible {
+      .header-button:focus-visible {
         outline: 2px solid var(--accent-action);
         outline-offset: 2px;
       }
 
-      .btn-topbar.is-muted {
-        color: var(--text-secondary);
+      .header-button.is-muted {
+        color: #cbd8e6;
         background-color: transparent;
       }
 
-      .btn-topbar.is-active {
-        border-color: rgba(79, 134, 198, 0.65);
-        background-color: rgba(79, 134, 198, 0.16);
-        color: #e2e8f0;
+      .header-button.is-active {
+        border-color: #ffffff;
+        background-color: #ffffff;
+        color: #17365d;
       }
 
       .btn-icon-only {
@@ -218,10 +211,8 @@
         justify-content: center;
       }
 
-      /* ========================
-         MAIN WORKSPACE (Pattern A: Map Main + Side Panel)
-         ======================== */
-      .workspace {
+      /* 地図と一覧 */
+      .main-area {
         flex: 1;
         min-height: 0;
         display: flex;
@@ -229,8 +220,8 @@
         overflow: hidden;
       }
 
-      /* Left Main Map Viewport */
-      .map-stage {
+      /* 地図 */
+      .map-area {
         flex: 1;
         min-width: 0;
         min-height: 0;
@@ -255,7 +246,7 @@
         top: 50%;
         left: 50%;
         transform: translate(-50%, -50%);
-        background: rgba(19, 29, 46, 0.92);
+        background: rgba(255, 255, 255, 0.96);
         border: 1px solid var(--border-strong);
         padding: 12px 20px;
         border-radius: var(--radius-card);
@@ -269,7 +260,7 @@
         display: none;
       }
 
-      /* Quiet centered standby card on map when no active tsunami */
+      /* 発表がないときの表示 */
       .map-standby-card {
         position: absolute;
         top: 50%;
@@ -277,12 +268,12 @@
         transform: translate(-50%, -50%);
         z-index: 12;
         pointer-events: none;
-        background: rgba(17, 25, 38, 0.92);
+        background: rgba(255, 255, 255, 0.96);
         border: 1px solid var(--border-strong);
         border-radius: var(--radius-card);
         padding: 18px 26px;
         text-align: center;
-        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
+        box-shadow: 0 1px 4px rgba(31, 41, 51, 0.18);
         max-width: min(90%, 540px);
       }
 
@@ -299,15 +290,15 @@
         pointer-events: none;
         background: #f59e0b;
         color: #1c1005;
-        border: 2px solid #fbbf24;
+        border: 2px solid #b45309;
         border-radius: var(--radius-control);
         padding: 8px 18px;
         font-size: clamp(13px, 1.2vw, 16px);
         font-weight: 800;
-        letter-spacing: 0.04em;
+        letter-spacing: 0;
         text-align: center;
         white-space: nowrap;
-        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+        box-shadow: 0 1px 4px rgba(31, 41, 51, 0.2);
       }
 
       .demo-mode-banner.hidden {
@@ -318,7 +309,7 @@
         font-size: clamp(15px, 1.3vw, 19px);
         font-weight: 700;
         color: var(--text-primary);
-        letter-spacing: 0.02em;
+        letter-spacing: 0;
       }
 
       .map-standby-sub {
@@ -328,19 +319,19 @@
         color: var(--text-secondary);
       }
 
-      /* Map Tooltip */
+      /* 地図上の補足表示 */
       .map-tooltip {
         position: fixed;
         z-index: 60;
         pointer-events: none;
-        background: rgba(11, 17, 27, 0.95);
+        background: rgba(255, 255, 255, 0.97);
         border: 1px solid var(--border-strong);
         border-radius: var(--radius-control);
         padding: 7px 11px;
         font-size: 12.5px;
         font-weight: 700;
         color: var(--text-primary);
-        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+        box-shadow: 0 1px 4px rgba(31, 41, 51, 0.18);
         display: none;
         white-space: nowrap;
       }
@@ -354,7 +345,7 @@
         font-weight: 700;
       }
 
-      /* Map bottom-left zoom controls */
+      /* 地図の操作ボタン */
       .map-controls {
         position: absolute;
         left: 16px;
@@ -370,7 +361,7 @@
         padding: 0 10px;
         border-radius: var(--radius-control);
         border: 1px solid var(--border-hairline);
-        background: rgba(19, 27, 40, 0.92);
+        background: rgba(255, 255, 255, 0.96);
         color: var(--text-primary);
         font-family: inherit;
         font-size: 12px;
@@ -392,8 +383,8 @@
         outline-offset: 2px;
       }
 
-      /* Bottom-right Map Stack: Error-only WS Badge + Collapsed Credit Box */
-      .map-bottom-right-stack {
+      /* 通信状態と出典 */
+      .map-lower-right {
         position: absolute;
         right: 16px;
         bottom: 16px;
@@ -412,9 +403,9 @@
         gap: 7px;
         padding: 6px 11px;
         border-radius: var(--radius-control);
-        background: rgba(19, 27, 40, 0.94);
+        background: rgba(255, 255, 255, 0.97);
         border: 1px solid rgba(234, 88, 12, 0.72);
-        color: #fed7aa;
+        color: #9a3412;
         font-family: var(--font-num);
         font-size: 11px;
         font-weight: 700;
@@ -422,7 +413,7 @@
         font-feature-settings: "tnum" 1;
         white-space: nowrap;
         pointer-events: none;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+        box-shadow: 0 1px 3px rgba(31, 41, 51, 0.16);
       }
 
       .ws-status-badge.hidden {
@@ -449,11 +440,11 @@
         background-color: #64748b;
       }
 
-      /* Collapsed-panel bottom-right credit & disclaimer box */
+      /* 一覧を閉じたときの出典 */
       .map-credit-box {
         display: none;
         pointer-events: auto;
-        background: rgba(14, 22, 34, 0.9);
+        background: rgba(255, 255, 255, 0.96);
         border: 1px solid var(--border-hairline);
         border-radius: var(--radius-control);
         padding: 8px 12px;
@@ -463,7 +454,7 @@
         color: var(--text-secondary);
       }
 
-      .app-shell.panel-collapsed .map-credit-box {
+      .page.list-hidden .map-credit-box {
         display: block;
       }
 
@@ -478,10 +469,8 @@
         color: var(--text-muted);
       }
 
-      /* ========================
-         RIGHT SIDE PANEL (Forecast Cards & Controls)
-         ======================== */
-      .side-panel {
+      /* 右側の一覧 */
+      .list-area {
         width: 430px;
         flex-shrink: 0;
         height: 100%;
@@ -490,17 +479,17 @@
         display: flex;
         flex-direction: column;
         overflow: hidden;
-        transition: width 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+        transition: width 0.2s ease;
       }
 
-      .app-shell.panel-collapsed .side-panel {
+      .page.list-hidden .list-area {
         width: 0;
         border-left-width: 0;
         pointer-events: none;
       }
 
-      /* 1. Alert Status Summary Header */
-      .panel-summary {
+      /* 発表状況 */
+      .list-summary {
         flex-shrink: 0;
         padding: 16px 18px 14px;
         border-bottom: 1px solid var(--border-hairline);
@@ -520,7 +509,7 @@
         font-size: 14px;
         font-weight: 700;
         color: var(--text-primary);
-        letter-spacing: 0.03em;
+        letter-spacing: 0;
       }
 
       .summary-count {
@@ -572,7 +561,7 @@
         margin-top: 2px;
       }
 
-      /* 2. Interactive Legend / Filter Bar */
+      /* 凡例と絞り込み */
       .filter-bar {
         display: grid;
         grid-template-columns: repeat(4, 1fr);
@@ -586,7 +575,7 @@
         padding: 7px 6px;
         border-radius: var(--radius-control);
         border: 1px solid var(--border-hairline);
-        background-color: transparent;
+        background-color: #f8fafc;
         color: var(--text-secondary);
         font-family: inherit;
         font-size: 11px;
@@ -606,8 +595,8 @@
       }
 
       .filter-tab.active {
-        background-color: var(--bg-surface-elevated);
-        border-color: var(--border-strong);
+        background-color: #e8eff6;
+        border-color: #7d9bb8;
         color: var(--text-primary);
         font-weight: 700;
       }
@@ -633,8 +622,8 @@
         font-feature-settings: "tnum" 1;
       }
 
-      /* 3. Card List Area (5 Cards per Page) */
-      .panel-cards-wrap {
+      /* 対象地域の一覧 */
+      .list-scroll-area {
         flex: 1;
         min-height: 0;
         padding: 12px 18px;
@@ -645,7 +634,7 @@
         position: relative;
       }
 
-      .tsunami-card-list {
+      .area-list {
         display: flex;
         flex-direction: column;
         gap: 8px;
@@ -660,7 +649,7 @@
         flex-direction: column;
         gap: 8px;
         cursor: pointer;
-        transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
       }
 
       .tsunami-card:hover {
@@ -670,7 +659,7 @@
 
       .tsunami-card.is-selected {
         border-color: var(--accent-action);
-        background-color: rgba(79, 134, 198, 0.12);
+        background-color: #eaf2fa;
       }
 
       .card-head {
@@ -693,7 +682,7 @@
         display: inline-block;
         font-size: 16px;
         font-weight: 700;
-        letter-spacing: 0.01em;
+        letter-spacing: 0;
         color: var(--text-primary);
         white-space: nowrap;
         transform-origin: left center;
@@ -706,21 +695,21 @@
         gap: 5px;
         font-size: 11px;
         font-weight: 700;
-        letter-spacing: 0.02em;
+        letter-spacing: 0;
         white-space: nowrap;
         flex-shrink: 0;
       }
 
       .card-grade-tag.grade-major {
-        color: #e879f9;
+        color: #a21caf;
       }
 
       .card-grade-tag.grade-warning {
-        color: #f87171;
+        color: #c81e1e;
       }
 
       .card-grade-tag.grade-watch {
-        color: #facc15;
+        color: #9a6a00;
       }
 
       .card-metrics {
@@ -728,7 +717,7 @@
         grid-template-columns: 1.25fr 0.75fr;
         gap: 10px;
         padding-top: 7px;
-        border-top: 1px solid rgba(148, 163, 184, 0.12);
+        border-top: 1px solid #e2e8f0;
       }
 
       .metric-block {
@@ -742,7 +731,7 @@
         font-size: 10.5px;
         font-weight: 500;
         color: var(--text-secondary);
-        letter-spacing: 0.02em;
+        letter-spacing: 0;
       }
 
       .metric-value {
@@ -754,13 +743,13 @@
         font-weight: 700;
         font-variant-numeric: tabular-nums;
         font-feature-settings: "tnum" 1;
-        letter-spacing: 0.01em;
+        letter-spacing: 0;
         color: var(--text-primary);
         white-space: nowrap;
       }
 
       .metric-value.is-time {
-        color: #facc15;
+        color: #9a6a00;
         font-family: var(--font-num);
       }
 
@@ -772,15 +761,15 @@
         color: #ffffff;
         font-size: 10px;
         font-weight: 700;
-        letter-spacing: 0.02em;
+        letter-spacing: 0;
         padding: 2px 5px;
         border-radius: 3px;
         line-height: 1.1;
         flex-shrink: 0;
       }
 
-      /* Empty / Standby State inside Panel */
-      .panel-empty-state {
+      /* 発表地域がないとき */
+      .empty-message {
         flex: 1;
         display: flex;
         flex-direction: column;
@@ -791,17 +780,17 @@
         gap: 12px;
       }
 
-      .panel-empty-state.hidden {
+      .empty-message.hidden {
         display: none;
       }
 
-      .panel-empty-title {
+      .empty-message-title {
         font-size: 14px;
         font-weight: 700;
         color: var(--text-primary);
       }
 
-      .panel-empty-sub {
+      .empty-message-text {
         font-size: 12px;
         font-weight: 400;
         color: var(--text-secondary);
@@ -825,8 +814,8 @@
         background: var(--bg-surface-hover);
       }
 
-      /* 4. Pagination Controls */
-      .panel-pagination {
+      /* ページ送り */
+      .list-pagination {
         flex-shrink: 0;
         padding: 10px 18px;
         border-top: 1px solid var(--border-hairline);
@@ -836,7 +825,7 @@
         gap: 8px;
       }
 
-      .panel-pagination.hidden {
+      .list-pagination.hidden {
         display: none;
       }
 
@@ -872,8 +861,8 @@
 
       .btn-page.active-auto {
         border-color: rgba(234, 179, 8, 0.7);
-        background-color: rgba(234, 179, 8, 0.16);
-        color: #fde047;
+        background-color: #fff7d6;
+        color: #7a5200;
       }
 
       .page-indicator {
@@ -886,44 +875,42 @@
         padding: 0 6px;
       }
 
-      /* 5. Bottom-Right Credit & Disclaimer Footer */
-      .panel-footer-disclaimer {
+      /* 出典と注意事項 */
+      .list-footer {
         flex-shrink: 0;
         padding: 10px 18px 12px;
         border-top: 1px solid var(--border-hairline);
-        background-color: rgba(11, 17, 27, 0.65);
+        background-color: #f3f6f8;
         font-size: 10.5px;
         line-height: 1.5;
         color: var(--text-secondary);
         text-align: right;
       }
 
-      /* ========================
-         SETTINGS DRAWER (Preserved Full Controls)
-         ======================== */
-      .settings-panel {
+      /* 設定 */
+      .settings-box {
         position: fixed;
         top: 64px;
         right: 16px;
         width: 344px;
         max-height: calc(100vh - 80px);
         overflow-y: auto;
-        background: rgba(19, 27, 40, 0.98);
+        background: #ffffff;
         border: 1px solid var(--border-strong);
         border-radius: var(--radius-panel);
         padding: 16px;
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+        box-shadow: 0 4px 18px rgba(31, 41, 51, 0.22);
         display: none;
         flex-direction: column;
         gap: 12px;
         z-index: 70;
       }
 
-      .settings-panel.open {
+      .settings-box.open {
         display: flex;
       }
 
-      .settings-title {
+      .settings-heading {
         font-size: 13px;
         font-weight: 700;
         color: var(--text-primary);
@@ -931,14 +918,14 @@
         padding-bottom: 8px;
       }
 
-      .mode-option {
+      .display-choice {
         display: flex;
         flex-direction: column;
         gap: 3px;
         padding: 9px 11px;
         border-radius: var(--radius-control);
         border: 1px solid var(--border-hairline);
-        background: rgba(255, 255, 255, 0.03);
+        background: #ffffff;
         color: var(--text-primary);
         cursor: pointer;
         text-align: left;
@@ -946,21 +933,21 @@
         transition: background-color 0.15s ease, border-color 0.15s ease;
       }
 
-      .mode-option:hover {
-        background: rgba(255, 255, 255, 0.07);
+      .display-choice:hover {
+        background: #f3f7fb;
       }
 
-      .mode-option.active {
-        background: rgba(79, 134, 198, 0.16);
-        border-color: rgba(79, 134, 198, 0.65);
+      .display-choice.active {
+        background: #eaf2fa;
+        border-color: #7d9bb8;
       }
 
-      .mode-option-label {
+      .display-choice-label {
         font-size: 13px;
         font-weight: 700;
       }
 
-      .mode-option-desc {
+      .display-choice-desc {
         font-size: 11px;
         font-weight: 400;
         color: var(--text-secondary);
@@ -976,7 +963,7 @@
         padding-top: 10px;
       }
 
-      .settings-subtitle {
+      .settings-subheading {
         font-size: 12px;
         font-weight: 700;
         color: var(--text-primary);
@@ -985,7 +972,7 @@
       .xml-drop-zone {
         border: 1.5px dashed var(--border-strong);
         border-radius: var(--radius-control);
-        background: rgba(255, 255, 255, 0.02);
+        background: #f8fafc;
         padding: 10px;
         display: flex;
         flex-direction: column;
@@ -996,7 +983,7 @@
 
       .xml-drop-zone.dragover {
         border-color: var(--accent-action);
-        background: rgba(56, 189, 248, 0.1);
+        background: #eaf2fa;
       }
 
       .xml-drop-hint {
@@ -1044,7 +1031,7 @@
         padding: 6px 8px;
         border-radius: var(--radius-control);
         border: 1px solid var(--border-hairline);
-        background: rgba(255, 255, 255, 0.03);
+        background: #ffffff;
         color: var(--text-secondary);
         font-family: inherit;
         font-size: 11px;
@@ -1054,13 +1041,13 @@
       }
 
       .xml-file-item:hover {
-        background: rgba(255, 255, 255, 0.07);
+        background: #f3f7fb;
         color: var(--text-primary);
       }
 
       .xml-file-item.active {
-        border-color: rgba(79, 134, 198, 0.65);
-        background: rgba(79, 134, 198, 0.14);
+        border-color: #7d9bb8;
+        background: #eaf2fa;
         color: var(--text-primary);
       }
 
@@ -1105,7 +1092,7 @@
         padding: 4px 10px;
         border-radius: 4px;
         border: 1px solid var(--border-hairline);
-        background: rgba(255, 255, 255, 0.06);
+        background: #f8fafc;
         color: var(--text-secondary);
         font-family: inherit;
         font-size: 11px;
@@ -1114,16 +1101,16 @@
       }
 
       .btn-tts-toggle.active {
-        background: rgba(79, 134, 198, 0.18);
-        border-color: rgba(79, 134, 198, 0.65);
-        color: #e2e8f0;
+        background: #eaf2fa;
+        border-color: #7d9bb8;
+        color: #17365d;
       }
 
       .audio-error-msg {
         font-size: 11px;
         font-weight: 700;
-        color: #fca5a5;
-        background: rgba(239, 68, 68, 0.16);
+        color: #b42318;
+        background: #fff1f0;
         border: 1px solid rgba(239, 68, 68, 0.4);
         border-radius: var(--radius-control);
         padding: 6px 8px;
@@ -1134,14 +1121,14 @@
         display: none;
       }
 
-      .audio-slot-card {
+      .audio-setting {
         display: flex;
         flex-direction: column;
         gap: 5px;
         padding: 8px 10px;
         border-radius: var(--radius-control);
         border: 1px solid var(--border-hairline);
-        background: rgba(255, 255, 255, 0.03);
+        background: #ffffff;
       }
 
       .audio-slot-header {
@@ -1233,54 +1220,33 @@
         cursor: default;
       }
 
-      /* Coastline pulse when card is selected */
-      @keyframes coastline-focus {
-        0%,
-        100% {
-          stroke-opacity: 1;
-        }
-        50% {
-          stroke-opacity: 0.35;
-        }
-      }
-
-      .tsunami-line.is-focused {
-        animation: coastline-focus 0.9s ease-in-out infinite;
-      }
-
-      @media (prefers-reduced-motion: reduce) {
-        .tsunami-line.is-focused {
-          animation: none;
-        }
-      }
-
-      /* Responsive Layout for Narrow Viewports */
+      /* 画面幅が狭い場合 */
       @media (max-width: 1024px) {
-        .workspace {
+        .main-area {
           flex-direction: column;
         }
-        .map-stage {
+        .map-area {
           flex: none;
           height: 46vh;
         }
-        .side-panel {
+        .list-area {
           width: 100%;
           flex: 1;
           min-height: 0;
           border-left: none;
           border-top: 1px solid var(--border-hairline);
         }
-        .app-shell.panel-collapsed .map-stage {
+        .page.list-hidden .map-area {
           height: 100%;
           flex: 1;
         }
-        .app-shell.panel-collapsed .side-panel {
+        .page.list-hidden .list-area {
           width: 100%;
           height: 0;
           flex: none;
           border-top-width: 0;
         }
-        .map-bottom-right-stack {
+        .map-lower-right {
           right: 12px;
           bottom: 12px;
           max-width: calc(100% - 196px);
@@ -1288,7 +1254,7 @@
       }
 
       @media (max-width: 680px) {
-        .topbar {
+        .page-header {
           padding: 0 12px;
           gap: 8px;
         }
@@ -1296,7 +1262,7 @@
         .live-clock {
           display: none;
         }
-        .brand-title {
+        .page-title {
           font-size: 13px;
         }
         .header-issue-time {
@@ -1307,7 +1273,7 @@
           max-width: calc(100% - 16px);
           white-space: normal;
         }
-        .btn-topbar {
+        .header-button {
           padding: 0 10px;
           font-size: 12px;
         }
@@ -1315,16 +1281,16 @@
           left: 12px;
           bottom: 12px;
         }
-        .app-shell.panel-collapsed .map-controls {
+        .page.list-hidden .map-controls {
           bottom: 112px;
         }
-        .app-shell.panel-collapsed .map-bottom-right-stack {
+        .page.list-hidden .map-lower-right {
           left: 12px;
           right: 12px;
           bottom: 12px;
           max-width: calc(100% - 24px);
         }
-        .settings-panel {
+        .settings-box {
           width: calc(100vw - 24px);
           right: 12px;
         }
@@ -1332,16 +1298,15 @@
     </style>
   </head>
   <body>
-    <div id="app-shell" class="app-shell">
-      <!-- ==================== TOP BAR ==================== -->
-      <header class="topbar">
-        <div class="topbar-brand">
-          <h1 class="brand-title">津波到達予測モニター</h1>
+    <div id="page" class="page">
+      <header class="page-header">
+        <div class="header-heading">
+          <h1 class="page-title">津波情報モニター</h1>
           <span class="header-meta-divider" aria-hidden="true">·</span>
           <span id="header-timestamp" class="header-issue-time">気象庁発表（P2P地震情報経由） · 現在 発表なし</span>
         </div>
 
-        <div class="topbar-actions">
+        <div class="header-actions">
           <div class="live-clock" aria-label="現在時刻">
             <span>現在時刻</span>
             <span id="live-clock-time" class="live-clock-time">--:--:--</span>
@@ -1350,17 +1315,17 @@
           <button
             id="btn-toggle-panel"
             type="button"
-            class="btn-topbar is-active"
+            class="header-button is-active"
             aria-expanded="true"
-            aria-controls="side-panel"
+            aria-controls="list-area"
           >
-            詳細パネル
+            一覧表示
           </button>
 
           <button
             id="btn-sound-toggle"
             type="button"
-            class="btn-topbar"
+            class="header-button"
             aria-label="音声再生のON/OFF切り替え"
             aria-pressed="true"
           >
@@ -1370,8 +1335,8 @@
           <button
             id="btn-gear"
             type="button"
-            class="btn-topbar btn-icon-only"
-            aria-label="表示モード・音声設定"
+            class="header-button btn-icon-only"
+            aria-label="設定"
             aria-expanded="false"
           >
             <svg
@@ -1393,10 +1358,8 @@
         </div>
       </header>
 
-      <!-- ==================== WORKSPACE: MAP MAIN + SIDE PANEL ==================== -->
-      <main class="workspace">
-        <!-- Main Interactive Map -->
-        <section class="map-stage" aria-label="日本地図・津波沿岸状況">
+      <main class="main-area">
+        <section class="map-area" aria-label="日本地図・津波沿岸状況">
           <div id="map-loading" class="map-loading-note">地図データを読み込み中...</div>
           <svg id="map-svg" aria-label="日本地図と津波警報沿岸表示"></svg>
           <div id="map-tooltip" class="map-tooltip"></div>
@@ -1408,7 +1371,7 @@
           <div id="no-tsunami-telop" class="map-standby-card hidden" role="status" aria-live="polite">
             <div class="map-standby-title">現在、津波警報・津波注意報は発表されていません</div>
             <div class="map-standby-sub">
-              P2P地震情報 WebSocket に接続し、気象庁発表の津波予報電文を待機しています
+              気象庁の発表をP2P地震情報経由で受信しています
             </div>
           </div>
 
@@ -1418,8 +1381,7 @@
             <button id="btn-zoom-reset" type="button" class="map-ctrl-btn">表示リセット</button>
           </div>
 
-          <!-- Bottom-right Stack: Error-only WebSocket Badge + Collapsed Credits -->
-          <div class="map-bottom-right-stack">
+          <div class="map-lower-right">
             <div
               id="ws-status-badge"
               class="ws-status-badge is-connecting hidden"
@@ -1427,26 +1389,25 @@
               aria-live="polite"
             >
               <span class="ws-dot" aria-hidden="true"></span>
-              <span id="ws-status-text">WebSocket 接続異常</span>
+              <span id="ws-status-text">通信接続異常</span>
             </div>
 
             <aside id="map-credit-box" class="map-credit-box" aria-label="情報源・地図データ・免責事項">
               <div class="credit-line-primary">
-                出典: 気象庁発表（P2P地震情報 JSON・WebSocket API経由）
+                出典: 気象庁発表（P2P地震情報経由）
               </div>
               <div>
-                地図データ: D3.js / TopoJSON (Natural Earth, dataofjapan) / 津波予報区 (JMA-GIS-GeoJSON)
+                地図データ: Natural Earth、dataofjapan、JMA-GIS-GeoJSON
               </div>
               <div class="credit-line-disclaimer">
-                ※非公式ツールです。通信状況等により遅延が生じる場合があります。避難判断は公式発表に従ってください。
+                ※非公式の表示画面です。通信状況等により遅延が生じる場合があります。避難判断は公式発表に従ってください。
               </div>
             </aside>
           </div>
         </section>
 
-        <!-- Right Side Panel: Alert Summary, Filter Legend, Forecast Cards, Disclaimer -->
-        <aside id="side-panel" class="side-panel" aria-label="予想到達時刻・高さパネル">
-          <div class="panel-summary">
+        <aside id="list-area" class="list-area" aria-label="予想到達時刻と高さ">
+          <div class="list-summary">
             <div class="summary-top-row">
               <h2 class="summary-heading">予想到達時刻と高さ</h2>
               <span id="summary-count" class="summary-count">0地域</span>
@@ -1463,7 +1424,6 @@
             </div>
           </div>
 
-          <!-- Interactive Legend & Severity Filter -->
           <div class="filter-bar" role="tablist" aria-label="警報種別凡例および絞り込み">
             <button
               type="button"
@@ -1516,15 +1476,14 @@
             </button>
           </div>
 
-          <!-- Forecast Cards Container -->
-          <div class="panel-cards-wrap">
-            <div id="tsunami-cards" class="tsunami-card-list" role="list" aria-label="対象沿岸リスト"></div>
-            <div id="table-empty" class="panel-empty-state hidden">
-              <div id="table-empty-title" class="panel-empty-title">
+          <div class="list-scroll-area">
+            <div id="tsunami-cards" class="area-list" role="list" aria-label="対象沿岸リスト"></div>
+            <div id="table-empty" class="empty-message hidden">
+              <div id="table-empty-title" class="empty-message-title">
                 現在、津波警報・注意報は発表されていません
               </div>
-              <div id="table-empty-sub" class="panel-empty-sub">
-                リアルタイム監視中は発表と同時に地図と一覧が自動更新されます。
+              <div id="table-empty-sub" class="empty-message-text">
+                発表されると、地図と一覧が更新されます。
               </div>
               <button id="btn-back-to-demo" type="button" class="btn-inline-action">
                 デモデータ（能登半島地震）で動作確認
@@ -1532,8 +1491,7 @@
             </div>
           </div>
 
-          <!-- Pagination & Auto-page Controls -->
-          <div id="pagination-bar" class="panel-pagination hidden">
+          <div id="pagination-bar" class="list-pagination hidden">
             <div class="page-nav-group">
               <button id="btn-prev-page" type="button" class="btn-page" aria-label="前のページ">
                 ◀ 前へ
@@ -1546,42 +1504,40 @@
             <button id="btn-auto-page" type="button" class="btn-page">自動送り: OFF</button>
           </div>
 
-          <!-- Bottom-right Credit & Unofficial Disclaimer Footer -->
-          <footer class="panel-footer-disclaimer">
+          <footer class="list-footer">
             <div class="credit-line-primary">
-              出典: 気象庁発表（P2P地震情報 JSON・WebSocket API経由）
+              出典: 気象庁発表（P2P地震情報経由）
             </div>
             <div>
-              地図データ: D3.js / TopoJSON (Natural Earth, dataofjapan) / 津波予報区 (JMA-GIS-GeoJSON)
+              地図データ: Natural Earth、dataofjapan、JMA-GIS-GeoJSON
             </div>
             <div class="credit-line-disclaimer">
-              ※非公式の防災表示ツールです。通信回線や処理状況により情報反映に遅延が生じる場合があります。避難判断は必ず気象庁・自治体の公式発表に従ってください。
+              ※非公式の表示画面です。通信回線や処理状況により情報反映に遅延が生じる場合があります。避難判断は必ず気象庁・自治体の公式発表に従ってください。
             </div>
           </footer>
         </aside>
       </main>
 
-      <!-- ==================== SETTINGS DRAWER ==================== -->
-      <div id="settings-panel" class="settings-panel" role="dialog" aria-label="表示モード・音声設定">
-        <div class="settings-title">データソース切替</div>
+      <div id="settings-box" class="settings-box" role="dialog" aria-label="設定">
+        <div class="settings-heading">表示内容</div>
 
-        <button id="opt-live" type="button" class="mode-option active">
-          <span class="mode-option-label">リアルタイムWebSocketモード</span>
-          <span class="mode-option-desc">P2P地震情報 気象庁津波予報（常時プッシュ受信）</span>
+        <button id="opt-live" type="button" class="display-choice active">
+          <span class="display-choice-label">通常表示</span>
+          <span class="display-choice-desc">気象庁発表をP2P地震情報経由で受信</span>
         </button>
 
-        <button id="opt-demo" type="button" class="mode-option">
-          <span class="mode-option-label">デモモード（動作検証用）</span>
-          <span class="mode-option-desc">1月1日(月) 16時13分発表・能登半島地震サンプル</span>
+        <button id="opt-demo" type="button" class="display-choice">
+          <span class="display-choice-label">デモ表示</span>
+          <span class="display-choice-desc">2024年1月1日16時13分発表（能登半島地震）の再現</span>
         </button>
 
-        <button id="opt-xml" type="button" class="mode-option" style="display: none">
-          <span class="mode-option-label">XML訓練・テストモード</span>
-          <span id="opt-xml-desc" class="mode-option-desc">読込済みXMLを表示</span>
+        <button id="opt-xml" type="button" class="display-choice" style="display: none">
+          <span class="display-choice-label">XMLファイル表示</span>
+          <span id="opt-xml-desc" class="display-choice-desc">読込済みXMLを表示</span>
         </button>
 
         <div class="settings-xml-section">
-          <div class="settings-subtitle">訓練・テスト用 気象庁XML読込</div>
+          <div class="settings-subheading">気象庁XMLファイルの読み込み</div>
           <div id="xml-drop-zone" class="xml-drop-zone">
             <input id="xml-file-input" type="file" multiple style="display: none" />
             <button id="btn-xml-select" type="button" class="btn-settings-sub" style="width: 100%">
@@ -1602,7 +1558,7 @@
         </div>
 
         <div class="settings-audio-section">
-          <div class="settings-subtitle">カスタム音声ファイル設定</div>
+          <div class="settings-subheading">音声ファイル</div>
 
           <div class="audio-control-row">
             <span>音量</span>
@@ -1619,13 +1575,13 @@
           </div>
 
           <div class="audio-control-row">
-            <span>自動音声読み上げ（TTS）</span>
+            <span>音声読み上げ</span>
             <button id="btn-tts-toggle" type="button" class="btn-tts-toggle active">ON</button>
           </div>
 
           <div id="audio-storage-error" class="audio-error-msg hidden"></div>
 
-          <div class="audio-slot-card" data-slot="warning">
+          <div class="audio-setting" data-slot="warning">
             <div class="audio-slot-header">
               <span class="audio-slot-title">1. 大津波警報・津波警報 発令時</span>
               <span class="audio-slot-badge" style="background: var(--color-warning)"></span>
@@ -1643,7 +1599,7 @@
             </div>
           </div>
 
-          <div class="audio-slot-card" data-slot="watch">
+          <div class="audio-setting" data-slot="watch">
             <div class="audio-slot-header">
               <span class="audio-slot-title">2. 津波注意報 発令時</span>
               <span class="audio-slot-badge" style="background: var(--color-watch)"></span>
@@ -1661,7 +1617,7 @@
             </div>
           </div>
 
-          <div class="audio-slot-card" data-slot="cancel">
+          <div class="audio-setting" data-slot="cancel">
             <div class="audio-slot-header">
               <span class="audio-slot-title">3. 警報・注意報 解除時</span>
               <span class="audio-slot-badge" style="background: #64748b"></span>
@@ -1681,9 +1637,9 @@
         </div>
 
         <div class="settings-actions">
-          <div id="api-status-text" class="settings-meta">現在: P2P地震情報 APIを取得中...</div>
+          <div id="api-status-text" class="settings-meta">現在: 最新の発表を確認中...</div>
           <button id="btn-refresh-api" type="button" class="btn-settings-sub" style="display: block">
-            最新APIデータを再取得
+            最新の発表を再取得
           </button>
           <button id="btn-reset-zoom" type="button" class="btn-settings-sub">
             地図の表示位置をリセット
@@ -1696,9 +1652,7 @@
       (function () {
         "use strict";
 
-        // ============================================================
-        // 1. CONSTANTS & DEMO DATASET (Jan 1, 2024 16:13 JST Noto Data)
-        // ============================================================
+        // デモ表示用の発表内容（2024年1月1日16時13分発表）
         const CDN_URLS = {
           world: "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-50m.json",
           japan: "https://cdn.jsdelivr.net/gh/dataofjapan/land@master/japan.topojson",
@@ -1753,9 +1707,7 @@
           ],
         };
 
-        // ============================================================
-        // 2. APPLICATION STATE
-        // ============================================================
+        // 表示状態
         const EMPTY_LIVE_BULLETIN = {
           mode: "live",
           mapTimestamp: "現在 発表なし",
@@ -1815,10 +1767,8 @@
           currentK: 1,
         };
 
-        // ============================================================
-        // 3. DOM REFERENCES
-        // ============================================================
-        const elAppShell = document.getElementById("app-shell");
+        // 画面要素
+        const elPage = document.getElementById("page");
         const elHeaderTimestamp = document.getElementById("header-timestamp");
         const elMapLoading = document.getElementById("map-loading");
         const elMapTooltip = document.getElementById("map-tooltip");
@@ -1851,7 +1801,7 @@
 
         const elBtnSoundToggle = document.getElementById("btn-sound-toggle");
         const elBtnGear = document.getElementById("btn-gear");
-        const elSettingsPanel = document.getElementById("settings-panel");
+        const elSettingsBox = document.getElementById("settings-box");
         const elOptDemo = document.getElementById("opt-demo");
         const elOptLive = document.getElementById("opt-live");
         const elOptXml = document.getElementById("opt-xml");
@@ -1872,9 +1822,7 @@
         const elBtnRefreshApi = document.getElementById("btn-refresh-api");
         const elBtnResetZoom = document.getElementById("btn-reset-zoom");
 
-        // ============================================================
-        // 4. DATA FORMATTING & PRIORITY SORT HELPERS
-        // ============================================================
+        // 発表内容の整形と並び替え
         function toHalfWidth(str) {
           if (!str) return "";
           return String(str)
@@ -2101,9 +2049,7 @@
           };
         }
 
-        // ============================================================
-        // 4B. JMA XML (VTSE40 / VTSE50 / VTSE52) PARSER
-        // ============================================================
+        // 気象庁XML（VTSE40・VTSE50・VTSE52）の読み込み
         function xmlChild(parent, localName) {
           if (!parent) return null;
           for (let i = 0; i < parent.children.length; i++) {
@@ -2343,9 +2289,7 @@
           };
         }
 
-        // ============================================================
-        // 5. D3 MAIN MAP RENDERING WITH PRE-CACHED COASTLINE PATHS
-        // ============================================================
+        // 地図表示
         let mainSvg, mainRootG, mainPath, mainProjection, mainZoomBehavior;
 
         function buildMainMap() {
@@ -2368,7 +2312,7 @@
 
           mainPath = d3.geoPath().projection(mainProjection);
 
-          // Layer 1: Surrounding landmasses
+          // 周辺の陸地
           mainRootG
             .append("g")
             .attr("class", "layer-surrounding")
@@ -2376,12 +2320,12 @@
             .data(state.geo.surroundingFeatures)
             .join("path")
             .attr("d", mainPath)
-            .attr("fill", "#1d2636")
-            .attr("fill-opacity", 0.55)
-            .attr("stroke", "#334155")
+            .attr("fill", "#d9dee3")
+            .attr("fill-opacity", 0.8)
+            .attr("stroke", "#a8b2bc")
             .attr("stroke-width", 0.65);
 
-          // Layer 2: Japan 47 prefectures
+          // 日本の都道府県
           mainRootG
             .append("g")
             .attr("class", "layer-japan")
@@ -2389,11 +2333,11 @@
             .data(state.geo.japanFeatures)
             .join("path")
             .attr("d", mainPath)
-            .attr("fill", "#2b3546")
-            .attr("stroke", "#475569")
+            .attr("fill", "#f8f8f3")
+            .attr("stroke", "#8fa0ae")
             .attr("stroke-width", 0.8);
 
-          // Layer 3: Pre-render & cache all 70 tsunami forecast coastline paths in memory
+          // 津波予報区の沿岸線
           const tsunamiLayer = mainRootG.append("g").attr("class", "layer-tsunami");
           state.geo.mainPathCache = new Map();
           state.geo.activeMainNames = [];
@@ -2516,7 +2460,7 @@
             node.setAttribute("stroke-width", String(isSelected ? focusedWidth : baseWidth));
             node.setAttribute("stroke-opacity", isDimmedByFilter ? "0.22" : "1");
             node.classList.toggle("is-focused", Boolean(isSelected));
-            node.style.filter = isSelected ? `drop-shadow(0 0 4px ${color})` : "";
+            node.style.filter = "";
             node.__areaData = area;
             node.style.display = "";
             layerEl.appendChild(node);
@@ -2600,9 +2544,7 @@
           }
         }
 
-        // ============================================================
-        // 6. UI RENDERING (TOPBAR, SUMMARY, FILTERED CARDS, PAGINATION)
-        // ============================================================
+        // 画面表示の更新
         function getFilteredAreas() {
           const areas = state.bulletin.areas || [];
           if (state.gradeFilter === "ALL") return areas;
@@ -2678,7 +2620,7 @@
             elTableEmptyTitle.textContent = "現在、津波警報・注意報は発表されていません";
             elTableEmptySub.textContent =
               state.mode === "live"
-                ? `気象庁発表 (${state.bulletin.mapTimestamp}) · リアルタイム監視中`
+                ? `気象庁発表 (${state.bulletin.mapTimestamp})`
                 : `気象庁発表 (${state.bulletin.mapTimestamp})`;
             document.getElementById("btn-back-to-demo").style.display =
               state.mode === "demo" ? "none" : "inline-block";
@@ -2791,7 +2733,7 @@
           if (!state.panelOpen) {
             toggleSidePanel(true);
           }
-          // Reset filter if current filter excludes clicked area
+          // 選択した地域が絞り込み対象外なら、絞り込みを解除する
           const targetArea = (state.bulletin.areas || []).find((a) => a.name === areaName);
           if (targetArea && state.gradeFilter !== "ALL" && targetArea.grade !== state.gradeFilter) {
             setGradeFilter("ALL");
@@ -2813,9 +2755,7 @@
             .replace(/"/g, "&quot;");
         }
 
-        // ============================================================
-        // 6B. CUSTOM AUDIO & WEB SPEECH API (TTS) ENGINE
-        // ============================================================
+        // 音声ファイルと読み上げ
         function loadAudioSettingsFromStorage() {
           try {
             const raw = localStorage.getItem(AUDIO_STORAGE_KEY);
@@ -2839,7 +2779,7 @@
               }
             }
           } catch (err) {
-            console.warn("Failed to load audio settings:", err);
+            console.warn("音声設定を読み込めませんでした:", err);
           }
         }
 
@@ -2849,7 +2789,7 @@
             hideAudioStorageError();
             return true;
           } catch (err) {
-            console.warn("localStorage save failed:", err);
+            console.warn("音声設定を保存できませんでした:", err);
             const isQuota =
               err &&
               (err.name === "QuotaExceededError" ||
@@ -2940,7 +2880,7 @@
               state.playback.currentAudio.pause();
               state.playback.currentAudio.currentTime = 0;
             } catch (e) {
-              // ignore
+              // 処理を続ける
             }
             state.playback.currentAudio = null;
           }
@@ -2948,7 +2888,7 @@
             try {
               window.speechSynthesis.cancel();
             } catch (e) {
-              // ignore
+              // 処理を続ける
             }
           }
         }
@@ -3013,7 +2953,7 @@
             utter.rate = 1.05;
             window.speechSynthesis.speak(utter);
           } catch (err) {
-            console.warn("speechSynthesis error:", err);
+            console.warn("音声読み上げに失敗しました:", err);
           }
         }
 
@@ -3054,7 +2994,7 @@
             const playPromise = audio.play();
             if (playPromise && typeof playPromise.catch === "function") {
               playPromise.catch((err) => {
-                console.warn("Audio autoplay blocked or failed:", err);
+                console.warn("音声を再生できませんでした:", err);
                 if (state.playback.currentAudio === audio) {
                   state.playback.currentAudio = null;
                 }
@@ -3085,17 +3025,15 @@
           };
           const p = audio.play();
           if (p && typeof p.catch === "function") {
-            p.catch((err) => console.warn("Test playback failed:", err));
+            p.catch((err) => console.warn("テスト再生に失敗しました:", err));
           }
         }
 
-        // ============================================================
-        // 7. NAVIGATION, WEBSOCKET & 2-STAGE PUSH PROCESSING
-        // ============================================================
+        // 通信と受信内容の反映
         function toggleSidePanel(forceOpen) {
           const next = typeof forceOpen === "boolean" ? forceOpen : !state.panelOpen;
           state.panelOpen = next;
-          elAppShell.classList.toggle("panel-collapsed", !next);
+          elPage.classList.toggle("list-hidden", !next);
           elBtnTogglePanel.classList.toggle("is-active", next);
           elBtnTogglePanel.setAttribute("aria-expanded", String(next));
           setTimeout(() => {
@@ -3131,7 +3069,7 @@
           );
           elWsStatusBadge.classList.add(`is-${status}`);
           elWsStatusText.textContent = labelText;
-          // Show badge ONLY when connection anomaly / reconnection occurs
+          // 接続に問題があるときだけ状態を表示する
           const hasConnectionIssue = status === "reconnecting";
           elWsStatusBadge.classList.toggle("hidden", !hasConnectionIssue);
         }
@@ -3159,7 +3097,7 @@
             try {
               sock.close();
             } catch (e) {
-              // ignore
+              // 処理を続ける
             }
           }
           if (statusLabel) {
@@ -3206,7 +3144,7 @@
           clearWsTimers();
           setWsStatus(
             options.isReconnect ? "reconnecting" : "connecting",
-            options.isReconnect ? "WebSocket 再接続中..." : "WebSocket 接続試行中..."
+            options.isReconnect ? "再接続中..." : "接続中..."
           );
 
           try {
@@ -3218,12 +3156,12 @@
                 try {
                   ws.close();
                 } catch (e) {
-                  // ignore
+                  // 処理を続ける
                 }
                 return;
               }
               state.ws.reconnectAttempt = 0;
-              setWsStatus("connected", "WebSocket 接続中");
+              setWsStatus("connected", "接続中");
               if (options.isReconnect) {
                 fetchLiveTsunami({ isReconnectCatchup: true });
               }
@@ -3243,7 +3181,7 @@
             };
 
             ws.onerror = () => {
-              // Handled in onclose
+              // 切断時の処理で扱う
             };
 
             ws.onclose = () => {
@@ -3255,18 +3193,18 @@
               }
             };
           } catch (err) {
-            console.warn("WebSocket initialization failed:", err);
+            console.warn("通信接続に失敗しました:", err);
             scheduleWsReconnect();
           }
         }
 
-        // Ultra-fast 2-Stage Rendering Pipeline for WebSocket code: 552 push
+        // 受信した発表を画面へ反映する
         function processTsunamiPushTwoStage(rawRecord) {
           if (!rawRecord) return;
           const bulletinKey = computeTsunamiBulletinKey(rawRecord);
           const contentSig = computeTsunamiContentSig(rawRecord);
 
-          // Stage 1 entry guard: prevent duplicate alerts/audio on WS + REST catchup race
+          // 同じ発表を重ねて処理しない
           if (
             state.lastLiveKey === bulletinKey ||
             (state.lastLiveSig && state.lastLiveSig === contentSig)
@@ -3286,7 +3224,7 @@
             (prevKey !== null && prevKey !== bulletinKey) ||
             (prevKey === null && !isCancelled && rawAreas.length > 0);
 
-          // STAGE 1 (< 10ms synchronous): Fast map coloring + alert panel open + audio/TTS
+          // 先に地図と発表状況を更新する
           const stage1Areas = new Array(rawAreas.length);
           for (let i = 0; i < rawAreas.length; i++) {
             const a = rawAreas[i];
@@ -3320,7 +3258,7 @@
             triggerBulletinAudio(stage1Bulletin);
           }
 
-          // STAGE 2 (next task tick): Parse arrivalTime & maxHeight, sort by priority, render cards
+          // 続いて到達時刻と高さを整えて一覧を表示する
           setTimeout(() => {
             if (state.mode !== "live" || state.lastLiveKey !== bulletinKey) return;
 
@@ -3340,8 +3278,8 @@
               second: "2-digit",
             });
             elApiStatus.textContent = fullBulletin.cancelled
-              ? `WS受信 (${nowStr}): 発表なし / 解除`
-              : `WS即時受信 (${nowStr}): ${fullBulletin.areas.length}地域`;
+              ? `受信 (${nowStr}): 発表なし / 解除`
+              : `受信 (${nowStr}): ${fullBulletin.areas.length}地域`;
 
             renderAll();
           }, 0);
@@ -3359,13 +3297,13 @@
           elBtnRefreshApi.style.display = mode === "live" ? "block" : "none";
 
           if (mode === "demo") {
-            disconnectTsunamiWebSocket("WebSocket 待機 (デモ中)");
+            disconnectTsunamiWebSocket("デモ表示中");
             state.initialFetchPending = false;
             state.bulletin = DEMO_BULLETIN;
-            elApiStatus.textContent = "現在: デモデータを表示中";
+            elApiStatus.textContent = "現在: デモ表示中";
             renderAll();
           } else if (mode === "xml") {
-            disconnectTsunamiWebSocket("WebSocket 待機 (XML訓練中)");
+            disconnectTsunamiWebSocket("XMLファイル表示中");
             state.initialFetchPending = false;
             applyActiveXmlBulletin();
           } else {
@@ -3444,7 +3382,7 @@
               const bulletin = parseJmaXmlTsunami(text, file.name);
               parsedList.push(bulletin);
             } catch (err) {
-              console.warn("XML parse error:", file.name, err);
+              console.warn("XMLファイルを読み込めませんでした:", file.name, err);
               errors.push(file.name);
             }
           }
@@ -3470,7 +3408,7 @@
 
         async function fetchLiveTsunami(options = {}) {
           if (!options.isReconnectCatchup) {
-            elApiStatus.textContent = "P2P地震情報 初期状態を取得中...";
+            elApiStatus.textContent = "最新の発表を確認中...";
           }
           try {
             const res = await fetch(P2P_API_URL);
@@ -3507,13 +3445,13 @@
 
             processTsunamiPushTwoStage(latest);
           } catch (err) {
-            console.warn("P2P initial REST fetch failed:", err);
+            console.warn("最新の発表を取得できませんでした:", err);
             if (state.mode !== "live") return;
             state.initialFetchPending = false;
             if (!state.bulletin || state.bulletin.mode !== "live") {
               state.bulletin = EMPTY_LIVE_BULLETIN;
             }
-            elApiStatus.textContent = "初期状態取得エラー（WebSocket待機中）";
+            elApiStatus.textContent = "最新の発表を取得できませんでした";
             renderAll();
           }
         }
@@ -3542,9 +3480,7 @@
           }
         }
 
-        // ============================================================
-        // 8. EVENT LISTENERS & INITIAL BOOT
-        // ============================================================
+        // 操作と初期表示
         elBtnTogglePanel.addEventListener("click", () => toggleSidePanel());
 
         elFilterTabs.forEach((btn) => {
@@ -3611,17 +3547,17 @@
 
         elBtnGear.addEventListener("click", (e) => {
           e.stopPropagation();
-          const isOpen = elSettingsPanel.classList.toggle("open");
+          const isOpen = elSettingsBox.classList.toggle("open");
           elBtnGear.setAttribute("aria-expanded", String(isOpen));
         });
 
-        elSettingsPanel.addEventListener("click", (e) => {
+        elSettingsBox.addEventListener("click", (e) => {
           e.stopPropagation();
         });
 
         document.addEventListener("click", (e) => {
-          if (!elSettingsPanel.contains(e.target) && !elBtnGear.contains(e.target)) {
-            elSettingsPanel.classList.remove("open");
+          if (!elSettingsBox.contains(e.target) && !elBtnGear.contains(e.target)) {
+            elSettingsBox.classList.remove("open");
             elBtnGear.setAttribute("aria-expanded", "false");
           }
         });
@@ -3629,13 +3565,13 @@
         elOptDemo.addEventListener("click", () => {
           setMode("demo");
           renderXmlPanelControls();
-          elSettingsPanel.classList.remove("open");
+          elSettingsBox.classList.remove("open");
         });
 
         elOptLive.addEventListener("click", () => {
           setMode("live");
           renderXmlPanelControls();
-          elSettingsPanel.classList.remove("open");
+          elSettingsBox.classList.remove("open");
         });
 
         elOptXml.addEventListener("click", () => {
@@ -3721,7 +3657,7 @@
             try {
               window.speechSynthesis.cancel();
             } catch (e) {
-              // ignore
+              // 処理を続ける
             }
           }
           saveAudioSettingsToStorage();
@@ -3766,7 +3702,7 @@
           if (mainSvg && mainZoomBehavior) {
             mainSvg.transition().duration(300).call(mainZoomBehavior.transform, d3.zoomIdentity);
           }
-          elSettingsPanel.classList.remove("open");
+          elSettingsBox.classList.remove("open");
         });
 
         let resizeTimer = null;
@@ -3822,7 +3758,7 @@
           }
         });
 
-        // Initial Boot
+        // 初期表示
         loadAudioSettingsFromStorage();
         renderAudioSettingsUI();
         setMode("live");
