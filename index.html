@@ -290,6 +290,30 @@
         display: none;
       }
 
+      .demo-mode-banner {
+        position: absolute;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 20;
+        pointer-events: none;
+        background: #f59e0b;
+        color: #1c1005;
+        border: 2px solid #fbbf24;
+        border-radius: var(--radius-control);
+        padding: 8px 18px;
+        font-size: clamp(13px, 1.2vw, 16px);
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        text-align: center;
+        white-space: nowrap;
+        box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+      }
+
+      .demo-mode-banner.hidden {
+        display: none;
+      }
+
       .map-standby-title {
         font-size: clamp(15px, 1.3vw, 19px);
         font-weight: 700;
@@ -1269,9 +1293,19 @@
           gap: 8px;
         }
         .header-meta-divider,
-        .header-issue-time,
         .live-clock {
           display: none;
+        }
+        .brand-title {
+          font-size: 13px;
+        }
+        .header-issue-time {
+          font-size: 11px;
+        }
+        .demo-mode-banner {
+          top: 8px;
+          max-width: calc(100% - 16px);
+          white-space: normal;
         }
         .btn-topbar {
           padding: 0 10px;
@@ -1304,7 +1338,7 @@
         <div class="topbar-brand">
           <h1 class="brand-title">津波到達予測モニター</h1>
           <span class="header-meta-divider" aria-hidden="true">·</span>
-          <span id="header-timestamp" class="header-issue-time">現在 発表なし</span>
+          <span id="header-timestamp" class="header-issue-time">気象庁発表（P2P地震情報経由） · 現在 発表なし</span>
         </div>
 
         <div class="topbar-actions">
@@ -1367,6 +1401,10 @@
           <svg id="map-svg" aria-label="日本地図と津波警報沿岸表示"></svg>
           <div id="map-tooltip" class="map-tooltip"></div>
 
+          <div id="demo-mode-banner" class="demo-mode-banner hidden" role="status" aria-live="polite">
+            デモ表示（実際の津波情報ではありません）
+          </div>
+
           <div id="no-tsunami-telop" class="map-standby-card hidden" role="status" aria-live="polite">
             <div class="map-standby-title">現在、津波警報・津波注意報は発表されていません</div>
             <div class="map-standby-sub">
@@ -1394,7 +1432,7 @@
 
             <aside id="map-credit-box" class="map-credit-box" aria-label="情報源・地図データ・免責事項">
               <div class="credit-line-primary">
-                情報源: 気象庁防災情報 / P2P地震情報 JSON・WebSocket API
+                出典: 気象庁発表（P2P地震情報 JSON・WebSocket API経由）
               </div>
               <div>
                 地図データ: D3.js / TopoJSON (Natural Earth, dataofjapan) / 津波予報区 (JMA-GIS-GeoJSON)
@@ -1419,7 +1457,7 @@
                   現在 津波警報・注意報は発表されていません
                 </div>
                 <div id="summary-banner-sub" class="summary-banner-sub">
-                  発表時刻: 現在 発表なし
+                  出典: 気象庁発表（P2P地震情報経由）／発表時刻: 現在 発表なし
                 </div>
               </div>
             </div>
@@ -1511,7 +1549,7 @@
           <!-- Bottom-right Credit & Unofficial Disclaimer Footer -->
           <footer class="panel-footer-disclaimer">
             <div class="credit-line-primary">
-              情報源: 気象庁防災情報 / P2P地震情報 JSON・WebSocket API
+              出典: 気象庁発表（P2P地震情報 JSON・WebSocket API経由）
             </div>
             <div>
               地図データ: D3.js / TopoJSON (Natural Earth, dataofjapan) / 津波予報区 (JMA-GIS-GeoJSON)
@@ -1785,6 +1823,7 @@
         const elMapLoading = document.getElementById("map-loading");
         const elMapTooltip = document.getElementById("map-tooltip");
         const elNoTsunamiTelop = document.getElementById("no-tsunami-telop");
+        const elDemoModeBanner = document.getElementById("demo-mode-banner");
         const elBtnTogglePanel = document.getElementById("btn-toggle-panel");
 
         const elSummaryCount = document.getElementById("summary-count");
@@ -2575,7 +2614,10 @@
           const areas = Array.isArray(b.areas) ? b.areas : [];
           const hasActiveAlerts = !b.cancelled && areas.length > 0;
 
-          elHeaderTimestamp.textContent = hasActiveAlerts ? b.mapTimestamp : "現在 発表なし";
+          elHeaderTimestamp.textContent = `気象庁発表（P2P地震情報経由） · ${hasActiveAlerts ? b.mapTimestamp : "現在 発表なし"}`;
+          if (elDemoModeBanner) {
+            elDemoModeBanner.classList.toggle("hidden", state.mode !== "demo");
+          }
           elHeaderTimestamp.classList.toggle("is-active-alert", hasActiveAlerts);
 
           const showNoTsunamiTelop = !hasActiveAlerts && !state.initialFetchPending;
@@ -2605,7 +2647,7 @@
           elSummaryBanner.classList.remove("level-major", "level-warning", "level-watch");
           if (!hasActiveAlerts) {
             elSummaryBannerTitle.textContent = "現在 津波警報・注意報は発表されていません";
-            elSummaryBannerSub.textContent = "発表状況: 現在 発表なし";
+            elSummaryBannerSub.textContent = "出典: 気象庁発表（P2P地震情報経由）／発表状況: 現在 発表なし";
             return;
           }
 
@@ -2619,7 +2661,7 @@
             elSummaryBanner.classList.add("level-watch");
             elSummaryBannerTitle.textContent = "津波注意報が発表されています";
           }
-          elSummaryBannerSub.textContent = `発表時刻: ${issueText}`;
+          elSummaryBannerSub.textContent = `出典: 気象庁発表（P2P地震情報経由）／発表時刻: ${issueText}`;
         }
 
         function renderTable() {
@@ -3264,7 +3306,7 @@
           };
 
           state.bulletin = stage1Bulletin;
-          elHeaderTimestamp.textContent = stage1Bulletin.mapTimestamp;
+          elHeaderTimestamp.textContent = `気象庁発表（P2P地震情報経由） · ${stage1Bulletin.mapTimestamp}`;
           elHeaderTimestamp.classList.toggle("is-active-alert", !isCancelled);
           elNoTsunamiTelop.classList.toggle("hidden", !isCancelled);
 
