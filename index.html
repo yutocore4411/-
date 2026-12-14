@@ -1732,6 +1732,10 @@
             reconnectAttempt: 0,
             reconnectTimer: null,
             countdownTimer: null,
+            stableTimer: null,
+            catchupTimer: null,
+            disconnectedSince: null,
+            lastCatchupAt: 0,
             status: "connecting", // "connected" | "connecting" | "reconnecting" | "standby"
           },
           xmlBulletins: [],
@@ -3069,8 +3073,13 @@
           );
           elWsStatusBadge.classList.add(`is-${status}`);
           elWsStatusText.textContent = labelText;
-          // 接続に問題があるときだけ状態を表示する
-          const hasConnectionIssue = status === "reconnecting";
+          // 短時間の切断・再接続では表示せず、長引いたときだけ知らせる
+          const disconnectedFor = state.ws.disconnectedSince
+            ? Date.now() - state.ws.disconnectedSince
+            : 0;
+          const hasConnectionIssue =
+            status === "reconnecting" &&
+            (disconnectedFor >= 10000 || state.ws.reconnectAttempt >= 3);
           elWsStatusBadge.classList.toggle("hidden", !hasConnectionIssue);
         }
 
@@ -3083,10 +3092,20 @@
             clearInterval(state.ws.countdownTimer);
             state.ws.countdownTimer = null;
           }
+          if (state.ws.stableTimer) {
+            clearTimeout(state.ws.stableTimer);
+            state.ws.stableTimer = null;
+          }
         }
 
         function disconnectTsunamiWebSocket(statusLabel) {
           clearWsTimers();
+          if (state.ws.catchupTimer) {
+            clearTimeout(state.ws.catchupTimer);
+            state.ws.catchupTimer = null;
+          }
+          state.ws.disconnectedSince = null;
+          state.ws.reconnectAttempt = 0;
           const sock = state.ws.socket;
           state.ws.socket = null;
           if (sock) {
@@ -3107,19 +3126,24 @@
 
         function scheduleWsReconnect() {
           if (state.mode !== "live") return;
+          if (state.ws.reconnectTimer) return; // 既に予約済みなら重ねない
+          if (!state.ws.disconnectedSince) {
+            state.ws.disconnectedSince = Date.now();
+          }
           clearWsTimers();
           const attempt = state.ws.reconnectAttempt;
           state.ws.reconnectAttempt += 1;
 
-          const baseDelay = Math.min(30000, 1000 * Math.pow(2, attempt));
-          const delay = baseDelay + Math.floor(Math.random() * 300);
+          const baseDelay = Math.min(60000, 2000 * Math.pow(2, attempt));
+          const delay = baseDelay + Math.floor(Math.random() * 1000);
           let remainingSec = Math.max(1, Math.ceil(delay / 1000));
 
           setWsStatus("reconnecting", `再接続待機中 (${remainingSec}秒後)`);
           state.ws.countdownTimer = setInterval(() => {
             remainingSec = Math.max(0, remainingSec - 1);
             if (remainingSec > 0 && state.ws.status === "reconnecting") {
-              elWsStatusText.textContent = `再接続待機中 (${remainingSec}秒後)`;
+              // 切断が長引いたらこのタイミングでバッジを表示する
+              setWsStatus("reconnecting", `再接続待機中 (${remainingSec}秒後)`);
             }
           }, 1000);
 
@@ -3138,6 +3162,10 @@
             (state.ws.socket.readyState === WebSocket.OPEN ||
               state.ws.socket.readyState === WebSocket.CONNECTING)
           ) {
+            if (state.ws.socket.readyState === WebSocket.OPEN) {
+              state.ws.disconnectedSince = null;
+              setWsStatus("connected", "接続中");
+            }
             return;
           }
 
@@ -3160,10 +3188,32 @@
                 }
                 return;
               }
-              state.ws.reconnectAttempt = 0;
+              state.ws.disconnectedSince = null;
               setWsStatus("connected", "接続中");
+              // 接続直後に切れる場合に備え、一定時間安定してから
+              // 再接続間隔（バックオフ）を初期値に戻す
+              if (state.ws.stableTimer) clearTimeout(state.ws.stableTimer);
+              state.ws.stableTimer = setTimeout(() => {
+                state.ws.stableTimer = null;
+                if (state.ws.socket === ws && ws.readyState === WebSocket.OPEN) {
+                  state.ws.reconnectAttempt = 0;
+                }
+              }, 30000);
               if (options.isReconnect) {
-                fetchLiveTsunami({ isReconnectCatchup: true });
+                // 切断・再接続を繰り返してもREST取得が集中しないよう間引く
+                const sinceCatchup = Date.now() - state.ws.lastCatchupAt;
+                if (sinceCatchup >= 30000) {
+                  state.ws.lastCatchupAt = Date.now();
+                  fetchLiveTsunami({ isReconnectCatchup: true });
+                } else if (!state.ws.catchupTimer) {
+                  state.ws.catchupTimer = setTimeout(() => {
+                    state.ws.catchupTimer = null;
+                    state.ws.lastCatchupAt = Date.now();
+                    if (state.mode === "live") {
+                      fetchLiveTsunami({ isReconnectCatchup: true });
+                    }
+                  }, 30000 - sinceCatchup);
+                }
               }
             };
 
@@ -3181,12 +3231,24 @@
             };
 
             ws.onerror = () => {
-              // 切断時の処理で扱う
+              // closeが来ないまま接続中状態で固まらないよう明示的に閉じる
+              try {
+                ws.close();
+              } catch (e) {
+                // 処理を続ける
+              }
             };
 
             ws.onclose = () => {
-              if (state.ws.socket === ws) {
-                state.ws.socket = null;
+              // 古い接続のcloseで新しい接続や表示を乱さない
+              if (state.ws.socket !== ws) return;
+              state.ws.socket = null;
+              if (state.ws.stableTimer) {
+                clearTimeout(state.ws.stableTimer);
+                state.ws.stableTimer = null;
+              }
+              if (!state.ws.disconnectedSince) {
+                state.ws.disconnectedSince = Date.now();
               }
               if (state.mode === "live") {
                 scheduleWsReconnect();
@@ -3742,7 +3804,6 @@
 
         window.addEventListener("online", () => {
           if (state.mode === "live" && (!state.ws.socket || state.ws.socket.readyState !== WebSocket.OPEN)) {
-            state.ws.reconnectAttempt = 0;
             connectTsunamiWebSocket({ isReconnect: true });
           }
         });
@@ -3753,7 +3814,6 @@
             state.mode === "live" &&
             (!state.ws.socket || state.ws.socket.readyState !== WebSocket.OPEN)
           ) {
-            state.ws.reconnectAttempt = 0;
             connectTsunamiWebSocket({ isReconnect: true });
           }
         });
